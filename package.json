@@ -1,0 +1,107 @@
+{
+  "name": "@ciderjs/gasalarm",
+  "version": "0.1.0",
+  "description": "Linter plugins for Google Apps Script V8 runtime constraints (Oxlint / ESLint / Biome)",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.mts",
+  "files": [
+    "dist",
+    "biome-manifest.json",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./oxlint": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./eslint": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./spec": {
+      "import": {
+        "types": "./dist/spec.d.mts",
+        "default": "./dist/spec.mjs"
+      },
+      "require": {
+        "types": "./dist/spec.d.cts",
+        "default": "./dist/spec.cjs"
+      }
+    },
+    "./biome": "./dist/biome/preset.json",
+    "./biome/*": "./dist/biome/rules/*"
+  },
+  "scripts": {
+    "check": "biome check --write",
+    "lint": "biome ci",
+    "typecheck": "tsc --noEmit",
+    "generate:biome": "tsx scripts/generate-biome-plugins.ts",
+    "build": "tsdown && pnpm run generate:biome && publint",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "ci": "pnpm run lint && pnpm run typecheck && pnpm run build && pnpm run test && pnpm run check:knowledge",
+    "pack:check": "npm pack --dry-run --ignore-scripts",
+    "check:knowledge": "tsx scripts/knowledge/check-knowledge-refs.ts",
+    "check:doc-sync": "tsx scripts/knowledge/check-doc-sync.ts"
+  },
+  "keywords": [
+    "google-apps-script",
+    "gas",
+    "linter",
+    "oxlint",
+    "biome",
+    "eslint",
+    "gritql",
+    "v8",
+    "ciderjs"
+  ],
+  "author": "ciderjs/luth",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luthpg/gasalarm.git"
+  },
+  "bugs": {
+    "url": "https://github.com/luthpg/gasalarm/issues"
+  },
+  "packageManager": "pnpm@12.30.1",
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "oxlint": "^1.99.0",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.11",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

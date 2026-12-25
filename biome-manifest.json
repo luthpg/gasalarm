@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "plugins": {
+    "rules": [
+      {
+        "no-unsupported-globals": "./dist/biome/rules/no-unsupported-globals.grit"
+      },
+      {
+        "no-node-builtins": "./dist/biome/rules/no-node-builtins.grit"
+      },
+      {
+        "no-private-fields": "./dist/biome/rules/no-private-fields.grit"
+      },
+      {
+        "no-static-class-fields": "./dist/biome/rules/no-static-class-fields.grit"
+      },
+      {
+        "no-async-trigger": "./dist/biome/rules/no-async-trigger.grit"
+      },
+      {
+        "no-api-in-loop": "./dist/biome/rules/no-api-in-loop.grit"
+      }
+    ],
+    "presets": {
+      "recommended": [
+        "no-unsupported-globals",
+        "no-node-builtins",
+        "no-private-fields",
+        "no-static-class-fields",
+        "no-async-trigger",
+        "no-api-in-loop"
+      ]
+    }
+  },
+  "configs": [
+    {
+      "recommended": "./dist/biome/preset.json"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+# @ciderjs/gasalarm
+
+Linter plugins for **Google Apps Script (GAS) V8 runtime constraints** — built for **Oxlint**, **ESLint**, and **Biome**.
+
+Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance anti-patterns statically before `clasp push`.
+
+## Rules (v0.1.0)
+
+| Rule | Default | Description |
+| :--- | :--- | :--- |
+| `gasalarm/no-unsupported-globals` | `error` | Disallows `fetch`, `setTimeout`, `setInterval`, `WebSocket`, `process`, `Buffer`, etc. |
+| `gasalarm/no-node-builtins` | `error` | Disallows importing `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.) |
+| `gasalarm/no-private-fields` | `error` | Disallows `#private` class fields/methods (unsupported in GAS V8) |
+| `gasalarm/no-static-class-fields` | `error` | Disallows `static field = ...` declarations (unsupported in GAS V8) |
+| `gasalarm/no-async-trigger` | `error` | Disallows `async` on GAS entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, etc.) |
+| `gasalarm/no-api-in-loop` | `warn` | Warns on `getValue()` / `setValue()` / `appendRow()` etc. inside loops |
+
+## Installation
+
+```bash
+pnpm add -D @ciderjs/gasalarm
+```
+
+## Usage
+
+### Oxlint (`oxlint.config.ts`)
+
+```ts
+import { defineConfig } from 'oxlint';
+
+export default defineConfig({
+  jsPlugins: ['@ciderjs/gasalarm'],
+  rules: {
+    'gasalarm/no-unsupported-globals': 'error',
+    'gasalarm/no-node-builtins': 'error',
+    'gasalarm/no-private-fields': 'error',
+    'gasalarm/no-static-class-fields': 'error',
+    'gasalarm/no-async-trigger': 'error',
+    'gasalarm/no-api-in-loop': 'warn',
+  },
+});
+```
+
+For full-stack projects (e.g., browser frontend in `src/client/` + GAS V8 in `src/server/`), scope via `overrides`:
+
+```ts
+import { defineConfig } from 'oxlint';
+
+export default defineConfig({
+  overrides: [
+    {
+      files: ['src/server/**/*.{ts,js}'],
+      jsPlugins: ['@ciderjs/gasalarm'],
+      rules: {
+        'gasalarm/no-unsupported-globals': 'error',
+        'gasalarm/no-node-builtins': 'error',
+        'gasalarm/no-private-fields': 'error',
+        'gasalarm/no-static-class-fields': 'error',
+        'gasalarm/no-async-trigger': 'error',
+        'gasalarm/no-api-in-loop': 'warn',
+      },
+    },
+  ],
+});
+```
+
+### Biome (`biome.json`)
+
+#### Biome 2.6+ (Recommended)
+
+Enable the recommended preset via `biome-manifest.json`, optionally scoped to GAS server directories with `includes`:
+
+```json
+{
+  "plugins": [
+    {
+      "path": "@ciderjs/gasalarm/presets/recommended",
+      "includes": ["src/server/**"]
+    }
+  ]
+}
+```
+
+Or enable individual rules (`"@ciderjs/gasalarm/no-unsupported-globals"`, etc.), or extend the preset config (`"extends": ["@ciderjs/gasalarm/biome"]`).
+
+#### Biome 2.0 – 2.5
+
+Reference the generated `.grit` files directly in `plugins`:
+
+```json
+{
+  "plugins": [
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-unsupported-globals.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-node-builtins.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-private-fields.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-static-class-fields.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-async-trigger.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-api-in-loop.grit"
+  ]
+}
+```
+
+For full-stack projects on Biome 2.0 – 2.5, place a nested `src/server/biome.json` with `"root": false` and `"extends": "//"` and list the `plugins` there (adjusting the relative path to `node_modules/`).
+
+### ESLint (Flat Config)
+
+```js
+import gasalarm from '@ciderjs/gasalarm/eslint';
+
+export default [
+  {
+    files: ['src/server/**/*.{ts,js}'],
+    plugins: { gasalarm },
+    rules: gasalarm.configs.recommended.rules,
+  },
+];
+```
+
+## License
+
+MIT

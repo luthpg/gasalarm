@@ -1,0 +1,40 @@
+# Invariants（破壊厳禁の不変条件）
+
+## 1. Public API & SemVer 契約
+
+- `package.json` の `exports` サブパス（`.`, `./oxlint`, `./eslint`, `./spec`, `./biome`, `./biome/*`）を無断で削除・リネームしない。
+- `RULE_NAMES` の各ルール ID、`plugin.meta.name`（`'gasalarm'`）、`recommendedRules` のデフォルト重要度を破壊的に変更しない。
+- `src/spec.ts` の公開定数（`UNSUPPORTED_GLOBALS`, `NODE_BUILTINS`, `GAS_TRIGGER_NAMES`, `LOOP_SENSITIVE_APIS`）や各エントリのフィールドを削除・改名しない。
+- 既存コードが新規エラーになるルール追加・検知範囲拡大は、ユーザー合意のうえ SemVer 影響を確認してから行う。
+
+## 2. パッケージング・型整合性
+
+- `exports` の条件オブジェクトは必ず `"types"` を `"default"` より先に置く（`tsdown` 出力形式・`publint` 検証通過が必須）。
+- `tsdown.config.ts` の `onSuccess()` による `dist/index.d.mts` → `dist/index.d.ts` 複製を維持する（Node/TS 解決互換）。
+- `src/` の相対インポートは `.js` 拡張子付きの自己完結パスのみとし、`@/*` 等の非標準パスエイリアスを使わない。
+- `sideEffects: false` を維持する。モジュールロード時にファイル I/O やグローバル書き換え等の副作用を持たせない。
+- `biome.json` の `files.includes` と `tsconfig.json` の `include` に `scripts` が含まれているため、`scripts/knowledge/*.ts` も型チェック・Biome ルール（シングルクォート、厳密等価 `===` / `!==`）を満たす。
+
+## 3. Tarball クリーン性
+
+- `package.json` の `"files"` は `["dist", "biome-manifest.json", "README.md"]` のホワイトリストを維持する。
+- `AGENTS.md`, `.ai/`, `.agents/`, `scripts/`, `tests/`, `playground/`, 各種設定ファイルが tarball に混入してはならない。
+- `package.json` や `tsdown.config.ts` を変更した際は `pnpm run build`（`publint` 含む）と `pnpm run pack:check` を必ず実行する。
+
+## 4. ESTree / Biome GritQL パリティ
+
+- ルール名・件数・重大度・メッセージ主旨は `src/spec.ts` を SSoT とし、ESTree 実装（`src/estree/rules/`）と GritQL 生成（`scripts/generate-biome-plugins.ts`）の両方に反映する。
+- Biome 2.0〜2.5 互換のため、`dist/biome/rules/<rule>.grit` の出力パスと Biome 2.0+ 互換の GritQL 構文を維持する（2.6+ 専用機能のみへ移行して 2.0〜2.5 を切り捨てない）。
+- ルール変更時は `tests/fixtures/valid.ts` / `tests/fixtures/invalid.ts` と `tests/parity.test.ts` で Oxlint・Biome 双方を検証する。
+
+## 5. セキュリティ
+
+- `scripts/generate-biome-plugins.ts` が組み立てる正規表現（`builtinRegex`）および GritQL 文字列に ReDoS やエスケープ崩れを混入させない。
+- `scripts/knowledge/*.ts` は Node.js 標準モジュールのみを使い、外部コマンド呼び出しは `execFileSync`（配列引数・シェル非経由）で安全に行う。
+- `.env` / `.npmrc` 等の認証情報ファイルをツールで閲覧・編集しない。
+
+## 6. CI/CD・リリース整合性
+
+- `.github/workflows/ci.yml` は Node.js 24 / 26 マトリクス（ジョブ名 `CI (Node.js 24)` / `CI (Node.js 26)`）で `pnpm run ci`・`check:doc-sync`・tarball クリーン性検証を実行する。
+- `.github/workflows/publish.yml` は Node.js 24・OIDC Trusted Publisher（`contents: read`, `id-token: write`, `--provenance --access public --ignore-scripts`）を維持する。
+- GitHub Actions の外部アクションはワークフロー YAML ではタグ指定とし、`gh actions-lock`（`.github/workflows/actions.lock`）でコミット SHA をロック管理する。

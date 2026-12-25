@@ -1,0 +1,18 @@
+{
+	"name": "gasalarm-playground-fullstack",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint:oxlint": "oxlint -c oxlint.config.ts src",
+		"lint:biome": "biome lint --config-path biome.json src",
+		"lint:eslint": "eslint src"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@ciderjs/gasalarm": "workspace:*",
+		"eslint": "latest",
+		"oxlint": "^1.99.0",
+		"typescript": "^6.0.0",
+		"typescript-eslint": "latest"
+	}
+}
