@@ -1,4 +1,26 @@
-// Valid GAS V8 code — should produce zero diagnostics across Oxlint and Biome
+// Valid GAS V8 code — should produce zero diagnostics across Oxlint, ESLint, and Biome
+
+import type { Stats } from 'node:fs';
+import { type PathLike } from 'node:fs';
+import sqlite from 'sqlite';
+import testPkg from 'test';
+
+export type { Stats, PathLike };
+export type * from 'node:path';
+
+export function useAllowedPackages() {
+  return [sqlite, testPkg];
+}
+
+export function checkGlobalSafely() {
+  if (typeof fetch !== 'undefined') {
+    return 'has fetch';
+  }
+  if (typeof globalThis.fetch !== 'undefined') {
+    return 'has globalThis.fetch';
+  }
+  return 'gas';
+}
 
 export function fetchUsers() {
   const response = UrlFetchApp.fetch('https://example.com/api');

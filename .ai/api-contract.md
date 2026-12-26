@@ -24,24 +24,25 @@
   - `recommendedRules: Record<string, 'error' | 'warn'>` — `gasalarm/<rule>` キーの推奨設定
   - `plugin`（および `default`）— `{ meta: { name: 'gasalarm' }, rules, configs: { recommended: { rules: recommendedRules } } }`（`meta.version` はハードコードしない）
 
-## 3. ルール一覧（v0.1.0）
+## 3. ルール一覧
 
 | Rule ID | 種別 | 既定重要度 | 主な検出対象 |
 | :--- | :--- | :--- | :--- |
-| `gasalarm/no-unsupported-globals` | `problem` | `error` | `fetch`, `setTimeout`, `setInterval`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `AbortController`, `queueMicrotask`, `process`, `Buffer` 等（`UNSUPPORTED_GLOBALS`） |
-| `gasalarm/no-node-builtins` | `problem` | `error` | `node:*` および `NODE_BUILTINS` のインポート / `require()` |
+| `gasalarm/no-unsupported-globals` | `problem` | `error` | `fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `process`, `Buffer` 等の Web/Node.js グローバル（`UNSUPPORTED_GLOBALS`）。`typeof` ガードは除外 |
+| `gasalarm/no-node-builtins` | `problem` | `error` | `node:*` および `NODE_BUILTINS` の `import` / `export ... from` / `import()` / `require()`（`import type` / `export type` は除外、bare `'sqlite'`・`'test'` は対象外で `node:sqlite`・`node:test` のみ対象） |
 | `gasalarm/no-private-fields` | `problem` | `error` | `#private` クラスフィールド・メソッド |
 | `gasalarm/no-static-class-fields` | `problem` | `error` | `static field = ...` クラスプロパティ宣言 |
-| `gasalarm/no-async-trigger` | `problem` | `error` | `async` 指定の `doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit` |
-| `gasalarm/no-api-in-loop` | `suggestion` | `warn` | ループ内の `getValue`, `setValue`, `getFormula`, `setFormula`, `appendRow` 等（`LOOP_SENSITIVE_APIS`） |
+| `gasalarm/no-async-trigger` | `problem` | `error` | `async` 指定の `doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit`（関数宣言・アロー関数・関数式） |
+| `gasalarm/no-api-in-loop` | `suggestion` | `warn` | ループや配列反復メソッド（`ARRAY_ITERATION_METHODS`）内の `getValue`, `setValue`, `getFormula`, `setFormula`, `appendRow` 等（`LOOP_SENSITIVE_APIS`） |
 
 ## 4. `src/spec.ts` 公開データ
 
 - `PLUGIN_NAME` (`'gasalarm'`), `RULE_NAMES`, `GasalarmRuleName`
-- `UNSUPPORTED_GLOBALS`, `UNSUPPORTED_GLOBAL_MAP`, `UnsupportedGlobalSpec`
+- `UNSUPPORTED_GLOBALS`, `UNSUPPORTED_GLOBAL_MAP`, `UnsupportedGlobalSpec`, `UnsupportedGlobalUsage`
 - `NODE_BUILTINS`, `NODE_BUILTIN_SET`
 - `GAS_TRIGGER_NAMES`, `GAS_TRIGGER_SET`
 - `LOOP_SENSITIVE_APIS`, `LOOP_SENSITIVE_API_MAP`, `LoopSensitiveApiSpec`
+- `ARRAY_ITERATION_METHODS`, `ARRAY_ITERATION_METHOD_SET`
 
 ## 5. 非推奨・破壊的変更ポリシー
 

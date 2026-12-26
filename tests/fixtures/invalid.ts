@@ -2,14 +2,51 @@
 
 import fs from 'node:fs';
 import path from 'path';
+import 'node:sqlite';
+import 'node:test';
+export { readFileSync } from 'fs';
+export * from 'path';
 
 export function badGlobals() {
   fetch('https://example.com');
   setTimeout(() => {}, 100);
   const env = process.env.API_KEY;
   const buf = Buffer.from('hello');
+  const buf2 = new Buffer('hello');
   const ws = new WebSocket('wss://example.com');
-  return [fs, path, env, buf, ws];
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const url = new URL('https://example.com');
+  const params = new URLSearchParams('a=1');
+  const fd = new FormData();
+  const blob = new Blob(['x']);
+  const decoded = atob('aGVsbG8=');
+  const encoded = btoa('hello');
+  const uuid = crypto.randomUUID();
+  const now = performance.now();
+  const href = window.location;
+  const ua = navigator.userAgent;
+  return [
+    fs,
+    path,
+    env,
+    buf,
+    buf2,
+    ws,
+    enc,
+    dec,
+    url,
+    params,
+    fd,
+    blob,
+    decoded,
+    encoded,
+    uuid,
+    now,
+    href,
+    ua,
+    import('fs'),
+  ];
 }
 
 export class BadClass {
@@ -25,8 +62,19 @@ export async function doGet() {
   return 'bad';
 }
 
+export const doPost = async function () {
+  return 'bad';
+};
+
+export const onEdit = async () => {
+  return 'bad';
+};
+
 export function badLoop(sheet: {
-  getRange: (r: number, c: number) => { getValue: () => unknown; setValue: (v: unknown) => void };
+  getRange: (
+    r: number,
+    c: number,
+  ) => { getValue: () => unknown; setValue: (v: unknown) => void };
   appendRow: (row: unknown[]) => void;
 }) {
   for (let i = 1; i <= 10; i++) {
@@ -37,4 +85,13 @@ export function badLoop(sheet: {
   items.forEach((item) => {
     sheet.appendRow([item]);
   });
+  items.flatMap((item) => [sheet.getRange(item, 1).getValue()]);
+  items.some((item) => Boolean(sheet.getRange(item, 1).getValue()));
+  items.every((item) => Boolean(sheet.getRange(item, 1).getValue()));
+  items.find((item) => Boolean(sheet.getRange(item, 1).getValue()));
+  items.findIndex((item) => Boolean(sheet.getRange(item, 1).getValue()));
+  items.reduceRight((acc, item) => {
+    sheet.appendRow([acc, item]);
+    return acc;
+  }, 0);
 }

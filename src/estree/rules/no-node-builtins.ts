@@ -48,12 +48,31 @@ export const noNodeBuiltins: RuleModule = {
 
     return {
       ImportDeclaration(node) {
+        if (node.importKind === 'type') return;
+        const specifiers = node.specifiers as AstNode[] | undefined;
+        if (
+          Array.isArray(specifiers) &&
+          specifiers.length > 0 &&
+          specifiers.every((s) => s.importKind === 'type')
+        ) {
+          return;
+        }
         checkSource(node.source as AstNode | undefined, node);
       },
       ExportNamedDeclaration(node) {
+        if (node.exportKind === 'type') return;
+        const specifiers = node.specifiers as AstNode[] | undefined;
+        if (
+          Array.isArray(specifiers) &&
+          specifiers.length > 0 &&
+          specifiers.every((s) => s.exportKind === 'type')
+        ) {
+          return;
+        }
         checkSource(node.source as AstNode | undefined, node);
       },
       ExportAllDeclaration(node) {
+        if (node.exportKind === 'type') return;
         checkSource(node.source as AstNode | undefined, node);
       },
       ImportExpression(node) {

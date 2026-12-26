@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  ARRAY_ITERATION_METHODS,
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
@@ -20,24 +21,12 @@ function writeRule(name: string, content: string): void {
 }
 
 // 1. no-unsupported-globals
-const callGlobals = UNSUPPORTED_GLOBALS.filter(
-  (g) =>
-    ![
-      'XMLHttpRequest',
-      'WebSocket',
-      'EventSource',
-      'AbortController',
-      'process',
-      'Buffer',
-    ].includes(g.name),
-);
+const callGlobals = UNSUPPORTED_GLOBALS.filter((g) => g.usage.includes('call'));
 const ctorGlobals = UNSUPPORTED_GLOBALS.filter((g) =>
-  ['XMLHttpRequest', 'WebSocket', 'EventSource', 'AbortController'].includes(
-    g.name,
-  ),
+  g.usage.includes('constructor'),
 );
 const memberGlobals = UNSUPPORTED_GLOBALS.filter((g) =>
-  ['process', 'Buffer'].includes(g.name),
+  g.usage.includes('member'),
 );
 
 const unsupportedGlobalsGrit = `
@@ -69,6 +58,7 @@ ${ctorGlobals
 ${memberGlobals
   .map(
     (g) => `  \`${g.name}.$prop\` as $node where {
+    not $node <: within \`typeof $_\`,
     register_diagnostic(
       span = $node,
       message = "Global '${g.name}' is unavailable in Google Apps Script V8 runtime. ${g.alternative}",
@@ -79,6 +69,7 @@ ${memberGlobals
   .join(',\n')},
 ${UNSUPPORTED_GLOBALS.map(
   (g) => `  \`globalThis.${g.name}\` as $node where {
+    not $node <: within \`typeof $_\`,
     register_diagnostic(
       span = $node,
       message = "Global 'globalThis.${g.name}' is unavailable in Google Apps Script V8 runtime. ${g.alternative}",
@@ -100,6 +91,8 @@ language js(typescript);
 or {
   \`import $clause from $src\` as $node where {
     $src <: r"${builtinRegex}",
+    not $node <: r"^import\\s+type\\b[\\s\\S]*$",
+    not $node <: r"^import\\s+\\{\\s*type\\s+[^,}]+(?:\\s*,\\s*type\\s+[^,}]+)*\\s*,?\\s*\\}\\s+from\\b[\\s\\S]*$",
     register_diagnostic(
       span = $node,
       message = "Node.js built-in module is unavailable in Google Apps Script V8 runtime. Use GAS built-in services instead.",
@@ -107,6 +100,33 @@ or {
     )
   },
   \`import $src\` as $node where {
+    $src <: r"${builtinRegex}",
+    register_diagnostic(
+      span = $node,
+      message = "Node.js built-in module is unavailable in Google Apps Script V8 runtime. Use GAS built-in services instead.",
+      severity = "error"
+    )
+  },
+  \`export { $specifiers } from $src\` as $node where {
+    $src <: r"${builtinRegex}",
+    not $node <: r"^export\\s+type\\b[\\s\\S]*$",
+    not $node <: r"^export\\s+\\{\\s*type\\s+[^,}]+(?:\\s*,\\s*type\\s+[^,}]+)*\\s*,?\\s*\\}\\s+from\\b[\\s\\S]*$",
+    register_diagnostic(
+      span = $node,
+      message = "Node.js built-in module is unavailable in Google Apps Script V8 runtime. Use GAS built-in services instead.",
+      severity = "error"
+    )
+  },
+  \`export * from $src\` as $node where {
+    $src <: r"${builtinRegex}",
+    not $node <: r"^export\\s+type\\b[\\s\\S]*$",
+    register_diagnostic(
+      span = $node,
+      message = "Node.js built-in module is unavailable in Google Apps Script V8 runtime. Use GAS built-in services instead.",
+      severity = "error"
+    )
+  },
+  \`import($src)\` as $node where {
     $src <: r"${builtinRegex}",
     register_diagnostic(
       span = $node,
@@ -171,7 +191,23 @@ or {
       severity = "error"
     )
   },
-  \`const $name = async ($params) => $body\` as $node where {
+  \`$name = async ($params) => $body\` as $node where {
+    $name <: or { ${triggerOr} },
+    register_diagnostic(
+      span = $node,
+      message = "GAS entrypoint must not be async. Google Apps Script invokes triggers and doGet/doPost synchronously and ignores returned Promises.",
+      severity = "error"
+    )
+  },
+  \`$name = async function($params) { $body }\` as $node where {
+    $name <: or { ${triggerOr} },
+    register_diagnostic(
+      span = $node,
+      message = "GAS entrypoint must not be async. Google Apps Script invokes triggers and doGet/doPost synchronously and ignores returned Promises.",
+      severity = "error"
+    )
+  },
+  \`$name = async function $fn($params) { $body }\` as $node where {
     $name <: or { ${triggerOr} },
     register_diagnostic(
       span = $node,
@@ -187,6 +223,9 @@ writeRule('no-async-trigger', asyncTriggerGrit);
 const loopMethodOr = LOOP_SENSITIVE_APIS.map(
   (item) => `\`${item.method}\``,
 ).join(', ');
+const arrayLoopPatterns = ARRAY_ITERATION_METHODS.map(
+  (method) => `    \`$arr.${method}($_)\``,
+).join(',\n');
 const apiInLoopGrit = `
 language js(typescript);
 
@@ -198,10 +237,7 @@ language js(typescript);
     \`for ($left in $right) { $_ }\`,
     \`while ($cond) { $_ }\`,
     \`do { $_ } while ($cond)\`,
-    \`$arr.forEach($_)\`,
-    \`$arr.map($_)\`,
-    \`$arr.reduce($_)\`,
-    \`$arr.filter($_)\`
+${arrayLoopPatterns}
   },
   register_diagnostic(
     span = $node,
