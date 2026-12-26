@@ -23,9 +23,9 @@
 
 ## 4. ESTree / Biome GritQL パリティ
 
-- ルール名・件数・重大度・メッセージ主旨は `src/spec.ts` を SSoT とし、ESTree 実装（`src/estree/rules/`）と GritQL 生成（`scripts/generate-biome-plugins.ts`）の両方に反映する。
-- Biome 2.0〜2.5 互換のため、`dist/biome/rules/<rule>.grit` の出力パスと Biome 2.0+ 互換の GritQL 構文を維持する（2.6+ 専用機能のみへ移行して 2.0〜2.5 を切り捨てない）。
-- ルール変更時は `tests/fixtures/valid.ts` / `tests/fixtures/invalid.ts` と `tests/parity.test.ts` で Oxlint・Biome 双方を検証する。
+- ルール名・件数・重大度・メッセージ主旨・配列反復メソッド（`ARRAY_ITERATION_METHODS`）は `src/spec.ts` を SSoT とし、ESTree 実装（`src/estree/rules/`）と GritQL 生成（`scripts/generate-biome-plugins.ts`）の両方に反映する。
+- Biome 2.0〜2.5 互換のため、`dist/biome/rules/<rule>.grit` の出力パスと Biome 2.0+ 互換の GritQL 構文を維持する（2.6+ 専用機能のみへ移行して 2.0〜2.5 を切り捨てない）。なお GritQL 側の既知制約として、レキシカルスコープ解決を持たないため `no-unsupported-globals` はローカルシャドーイングと裸識別子の別名参照（`const E = TextEncoder` 等）に対応できず、`no-node-builtins` のインライン `type` 除外はテキストパターン判定のためコメント挟み込みや `import { type as alias }` のような `type` 名の値別名インポートを厳密に区別できない。
+- ルール変更時は `tests/fixtures/valid.ts` / `tests/fixtures/invalid.ts` と `tests/parity.test.ts` で Oxlint・ESLint・Biome の 3 リンター双方の検出件数・行番号パリティを検証する。
 
 ## 5. セキュリティ
 

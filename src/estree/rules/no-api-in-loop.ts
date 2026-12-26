@@ -1,4 +1,7 @@
-import { LOOP_SENSITIVE_API_MAP } from '../../spec.js';
+import {
+  ARRAY_ITERATION_METHOD_SET,
+  LOOP_SENSITIVE_API_MAP,
+} from '../../spec.js';
 import type { AstNode, RuleModule } from '../types.js';
 
 const LOOP_STATEMENT_TYPES = new Set([
@@ -7,19 +10,6 @@ const LOOP_STATEMENT_TYPES = new Set([
   'ForOfStatement',
   'WhileStatement',
   'DoWhileStatement',
-]);
-
-const ARRAY_ITERATION_METHODS = new Set([
-  'forEach',
-  'map',
-  'reduce',
-  'reduceRight',
-  'filter',
-  'flatMap',
-  'some',
-  'every',
-  'find',
-  'findIndex',
 ]);
 
 function isArrayIterationCallback(fnNode: AstNode): boolean {
@@ -31,7 +21,7 @@ function isArrayIterationCallback(fnNode: AstNode): boolean {
   return (
     prop?.type === 'Identifier' &&
     typeof prop.name === 'string' &&
-    ARRAY_ITERATION_METHODS.has(prop.name)
+    ARRAY_ITERATION_METHOD_SET.has(prop.name)
   );
 }
 

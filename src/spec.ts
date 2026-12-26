@@ -1,70 +1,178 @@
+export type UnsupportedGlobalUsage = 'call' | 'constructor' | 'member';
+
 export interface UnsupportedGlobalSpec {
   readonly name: string;
   readonly alternative: string;
+  readonly usage: readonly UnsupportedGlobalUsage[];
 }
 
 export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
   {
     name: 'fetch',
     alternative: 'Use UrlFetchApp.fetch(url, params) instead.',
+    usage: ['call'],
   },
   {
     name: 'setTimeout',
     alternative:
       'GAS V8 has no macrotask event loop. Use Utilities.sleep(ms) or ScriptApp.newTrigger() instead.',
+    usage: ['call'],
   },
   {
     name: 'setInterval',
     alternative:
       'GAS V8 has no macrotask event loop. Use time-driven triggers via ScriptApp.newTrigger() instead.',
+    usage: ['call'],
   },
   {
     name: 'clearTimeout',
     alternative: 'GAS V8 does not provide timer APIs.',
+    usage: ['call'],
   },
   {
     name: 'clearInterval',
     alternative: 'GAS V8 does not provide timer APIs.',
+    usage: ['call'],
   },
   {
     name: 'setImmediate',
     alternative: 'GAS V8 does not provide Node.js timer APIs.',
+    usage: ['call'],
   },
   {
     name: 'clearImmediate',
     alternative: 'GAS V8 does not provide Node.js timer APIs.',
+    usage: ['call'],
   },
   {
     name: 'XMLHttpRequest',
     alternative: 'Use UrlFetchApp.fetch(url, params) instead.',
+    usage: ['constructor'],
   },
   {
     name: 'WebSocket',
     alternative:
       'GAS V8 does not support persistent sockets. Use UrlFetchApp or webhooks instead.',
+    usage: ['constructor'],
   },
   {
     name: 'EventSource',
     alternative: 'GAS V8 does not support Server-Sent Events.',
+    usage: ['constructor'],
   },
   {
     name: 'AbortController',
     alternative:
       'UrlFetchApp.fetch() is synchronous and does not support AbortController.',
+    usage: ['constructor'],
   },
   {
     name: 'queueMicrotask',
     alternative: 'Avoid relying on async scheduling in GAS V8.',
+    usage: ['call'],
   },
   {
     name: 'process',
     alternative:
       'Node.js process global is unavailable in GAS V8. Use PropertiesService.getScriptProperties() for configuration.',
+    usage: ['member'],
   },
   {
     name: 'Buffer',
     alternative:
       'Node.js Buffer is unavailable in GAS V8. Use Utilities.newBlob() or byte arrays instead.',
+    usage: ['member', 'constructor'],
+  },
+  {
+    name: 'ReadableStream',
+    alternative: 'GAS V8 does not provide the Web Streams API.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'WritableStream',
+    alternative: 'GAS V8 does not provide the Web Streams API.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'TextEncoder',
+    alternative: 'Use Utilities.newBlob(text).getBytes() instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'TextDecoder',
+    alternative: 'Use Utilities.newBlob(bytes).getDataAsString() instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'FormData',
+    alternative:
+      'Use a plain object payload with UrlFetchApp.fetch(url, { payload }) instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'File',
+    alternative: 'Use Utilities.newBlob() or DriveApp instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'Blob',
+    alternative: 'Use Utilities.newBlob() instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'URL',
+    alternative:
+      'GAS V8 does not provide the WHATWG URL global. Parse URLs manually or with a small helper instead.',
+    usage: ['constructor', 'member'],
+  },
+  {
+    name: 'URLSearchParams',
+    alternative:
+      'GAS V8 does not provide URLSearchParams. Encode query strings manually instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'DOMException',
+    alternative: 'Use standard Error instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'atob',
+    alternative:
+      'Use Utilities.base64Decode() and Utilities.newBlob().getDataAsString() instead.',
+    usage: ['call'],
+  },
+  {
+    name: 'btoa',
+    alternative: 'Use Utilities.base64Encode() instead.',
+    usage: ['call'],
+  },
+  {
+    name: 'crypto',
+    alternative:
+      'Use Utilities.computeDigest(), Utilities.computeHmacSha256Signature(), or Utilities.getUuid() instead.',
+    usage: ['member'],
+  },
+  {
+    name: 'SubtleCrypto',
+    alternative:
+      'Use Utilities.computeDigest() or Utilities.computeHmacSha256Signature() instead.',
+    usage: ['constructor', 'member'],
+  },
+  {
+    name: 'window',
+    alternative: 'GAS V8 server runtime has no browser window object.',
+    usage: ['member'],
+  },
+  {
+    name: 'navigator',
+    alternative: 'GAS V8 server runtime has no browser navigator object.',
+    usage: ['member'],
+  },
+  {
+    name: 'performance',
+    alternative: 'Use Date.now() instead.',
+    usage: ['member'],
   },
 ] as const;
 
@@ -101,10 +209,8 @@ export const NODE_BUILTINS: readonly string[] = [
   'querystring',
   'readline',
   'repl',
-  'sqlite',
   'stream',
   'string_decoder',
-  'test',
   'timers',
   'tls',
   'trace_events',
@@ -187,6 +293,23 @@ export const LOOP_SENSITIVE_APIS: readonly LoopSensitiveApiSpec[] = [
 
 export const LOOP_SENSITIVE_API_MAP = new Map<string, LoopSensitiveApiSpec>(
   LOOP_SENSITIVE_APIS.map((item) => [item.method, item]),
+);
+
+export const ARRAY_ITERATION_METHODS: readonly string[] = [
+  'forEach',
+  'map',
+  'reduce',
+  'reduceRight',
+  'filter',
+  'flatMap',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+] as const;
+
+export const ARRAY_ITERATION_METHOD_SET = new Set<string>(
+  ARRAY_ITERATION_METHODS,
 );
 
 export const RULE_NAMES = [

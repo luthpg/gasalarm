@@ -10,13 +10,21 @@ export interface RuleReportDescriptor {
   data?: Record<string, string>;
 }
 
+export interface ScopeVariable {
+  name: string;
+  defs?: readonly unknown[];
+}
+
+export interface ScopeLike {
+  type?: string;
+  variables?: readonly ScopeVariable[];
+  upper?: ScopeLike | null;
+}
+
 export interface RuleContext {
   report(descriptor: RuleReportDescriptor): void;
   sourceCode?: {
-    getScope?(node: AstNode): {
-      variables?: Array<{ name: string }>;
-      upper?: unknown;
-    };
+    getScope?(node: AstNode): ScopeLike | undefined;
   };
 }
 
@@ -38,21 +46,25 @@ export function isShadowedInScope(
   node: AstNode,
   name: string,
 ): boolean {
-  try {
-    let scope = context.sourceCode?.getScope?.(node) as
-      | { type?: string; variables?: Array<{ name: string }>; upper?: unknown }
-      | undefined;
-    while (scope) {
+  const getScope = context.sourceCode?.getScope;
+  if (typeof getScope !== 'function') {
+    return false;
+  }
+
+  let scope = getScope.call(context.sourceCode, node);
+  while (scope) {
+    const matched = scope.variables?.find((v) => v.name === name);
+    if (matched) {
       if (scope.type === 'global') {
-        return false;
+        // In script mode, top-level declarations live in global scope with non-empty defs
+        return Array.isArray(matched.defs) && matched.defs.length > 0;
       }
-      if (scope.variables?.some((v) => v.name === name)) {
-        return true;
-      }
-      scope = scope.upper as typeof scope;
+      return true;
     }
-  } catch {
-    // Fallback if runtime scope API differs
+    if (scope.type === 'global') {
+      return false;
+    }
+    scope = scope.upper ?? undefined;
   }
   return false;
 }

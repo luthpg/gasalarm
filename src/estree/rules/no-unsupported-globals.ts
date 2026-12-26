@@ -30,6 +30,10 @@ function isNonReferenceIdentifier(node: AstNode): boolean {
     return true;
   }
 
+  if (parent.type === 'UnaryExpression' && parent.operator === 'typeof') {
+    return true;
+  }
+
   if (
     parent.type === 'MemberExpression' &&
     parent.property === node &&
@@ -108,6 +112,12 @@ export const noUnsupportedGlobals: RuleModule = {
       },
       MemberExpression(node) {
         if (node.computed) return;
+        if (
+          node.parent?.type === 'UnaryExpression' &&
+          node.parent.operator === 'typeof'
+        ) {
+          return;
+        }
         const obj = node.object as AstNode | undefined;
         const prop = node.property as AstNode | undefined;
         if (obj?.type !== 'Identifier' || prop?.type !== 'Identifier') return;
@@ -116,6 +126,7 @@ export const noUnsupportedGlobals: RuleModule = {
 
         const spec = UNSUPPORTED_GLOBAL_MAP.get(prop.name);
         if (!spec) return;
+        if (isShadowedInScope(context, obj, obj.name)) return;
 
         context.report({
           node,

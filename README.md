@@ -4,16 +4,20 @@ Linter plugins for **Google Apps Script (GAS) V8 runtime constraints** — built
 
 Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance anti-patterns statically before `clasp push`.
 
-## Rules (v0.1.0)
+## Rules
 
 | Rule | Default | Description |
 | :--- | :--- | :--- |
-| `gasalarm/no-unsupported-globals` | `error` | Disallows `fetch`, `setTimeout`, `setInterval`, `WebSocket`, `process`, `Buffer`, etc. |
-| `gasalarm/no-node-builtins` | `error` | Disallows importing `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.) |
+| `gasalarm/no-unsupported-globals` | `error` | Disallows Web/Node.js globals unavailable in GAS V8 (`fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `process`, `Buffer`, etc.; `typeof` guards are allowed) |
+| `gasalarm/no-node-builtins` | `error` | Disallows importing/re-exporting/requiring `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.; `import type` / `export type` are allowed) |
 | `gasalarm/no-private-fields` | `error` | Disallows `#private` class fields/methods (unsupported in GAS V8) |
 | `gasalarm/no-static-class-fields` | `error` | Disallows `static field = ...` declarations (unsupported in GAS V8) |
 | `gasalarm/no-async-trigger` | `error` | Disallows `async` on GAS entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, etc.) |
-| `gasalarm/no-api-in-loop` | `warn` | Warns on `getValue()` / `setValue()` / `appendRow()` etc. inside loops |
+| `gasalarm/no-api-in-loop` | `warn` | Warns on `getValue()` / `setValue()` / `appendRow()` etc. inside loops and array iteration callbacks |
+
+> **Note (Biome GritQL plugins):** Because GritQL operates on syntax trees without full lexical scope resolution, Biome rules have a few known limitations compared to Oxlint/ESLint:
+> - `no-unsupported-globals` cannot detect local shadowing (e.g., a function parameter named `fetch`) or aliased bare identifier references (e.g., `const E = TextEncoder`). Oxlint and ESLint handle both automatically.
+> - `no-node-builtins` excludes inline type-only specifiers via text patterns, so uncommon forms such as comments between `{` and `type` (e.g., `import { /* comment */ type Stats }`) or aliasing a value export literally named `type` (e.g., `import { type as osType } from 'node:os'`) are not distinguished from standard syntax.
 
 ## Installation
 
