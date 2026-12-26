@@ -126,6 +126,7 @@ export const noUnsupportedGlobals: RuleModule = {
 
         const spec = UNSUPPORTED_GLOBAL_MAP.get(prop.name);
         if (!spec) return;
+        if (isShadowedInScope(context, obj, obj.name)) return;
 
         context.report({
           node,

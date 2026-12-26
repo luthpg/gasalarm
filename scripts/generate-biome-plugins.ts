@@ -58,7 +58,7 @@ ${ctorGlobals
 ${memberGlobals
   .map(
     (g) => `  \`${g.name}.$prop\` as $node where {
-    not $node <: within \`typeof $_\`,
+    not $node <: within \`typeof ${g.name}.$prop\`,
     register_diagnostic(
       span = $node,
       message = "Global '${g.name}' is unavailable in Google Apps Script V8 runtime. ${g.alternative}",
@@ -69,7 +69,7 @@ ${memberGlobals
   .join(',\n')},
 ${UNSUPPORTED_GLOBALS.map(
   (g) => `  \`globalThis.${g.name}\` as $node where {
-    not $node <: within \`typeof $_\`,
+    not $node <: within \`typeof globalThis.${g.name}\`,
     register_diagnostic(
       span = $node,
       message = "Global 'globalThis.${g.name}' is unavailable in Google Apps Script V8 runtime. ${g.alternative}",
@@ -91,7 +91,7 @@ language js(typescript);
 or {
   \`import $clause from $src\` as $node where {
     $src <: r"${builtinRegex}",
-    not $node <: r"^import\\s+type\\b[\\s\\S]*$",
+    not $node <: r"^import\\s+type\\s+(?:\\*|\\{|[A-Za-z_$][\\w$]*\\s+from\\b)[\\s\\S]*$",
     not $node <: r"^import\\s+\\{\\s*type\\s+[^,}]+(?:\\s*,\\s*type\\s+[^,}]+)*\\s*,?\\s*\\}\\s+from\\b[\\s\\S]*$",
     register_diagnostic(
       span = $node,

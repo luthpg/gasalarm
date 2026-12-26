@@ -127,8 +127,22 @@ function getEslintLines(configPath: string, filePath: string): number[] {
     dirname(filePath),
   );
   const parsed = JSON.parse(res.stdout) as Array<{
-    messages: Array<{ ruleId: string | null; line: number }>;
+    filePath?: string;
+    messages: Array<{
+      ruleId: string | null;
+      line: number;
+      fatal?: boolean;
+      message?: string;
+    }>;
   }>;
+  for (const file of parsed) {
+    const fatal = file.messages.find((m) => m.fatal);
+    if (fatal) {
+      throw new Error(
+        `ESLint fatal parse error in ${file.filePath ?? filePath}: ${fatal.message ?? 'unknown'}`,
+      );
+    }
+  }
   return parsed
     .flatMap((file) =>
       file.messages
@@ -334,12 +348,30 @@ export default [
     expect(getBiomeLines(biomeConfigPath, filePath)).toEqual(expectedLines);
   });
 
+  it('handles typeof call expressions and value imports named type across Oxlint, ESLint, and Biome', () => {
+    const edgeFile = join(tempDir, 'edge-cases.ts');
+    writeFileSync(
+      edgeFile,
+      `import type from 'fs';
+export function edgeCases() {
+  const t = typeof (globalThis.fetch('https://example.com'));
+  return [type, t];
+}
+`,
+      'utf8',
+    );
+    const expectedLines = [1, 3];
+    expect(getOxlintLines(oxlintConfigPath, edgeFile)).toEqual(expectedLines);
+    expect(getEslintLines(eslintConfigPath, edgeFile)).toEqual(expectedLines);
+    expect(getBiomeLines(biomeConfigPath, edgeFile)).toEqual(expectedLines);
+  });
+
   it('respects local and top-level shadowing in ESTree linters (Oxlint & ESLint)', () => {
     const localShadowFile = join(tempDir, 'shadow-local.ts');
     writeFileSync(
       localShadowFile,
-      `export function wrapper(fetch: (url: string) => string) {
-  return fetch('https://example.com');
+      `export function wrapper(fetch: (url: string) => string, globalThis: { fetch: () => string }) {
+  return [fetch('https://example.com'), globalThis.fetch()];
 }
 `,
       'utf8',
@@ -357,8 +389,26 @@ fetch('https://example.com');
 `,
       'utf8',
     );
+    const scriptEslintConfigPath = join(tempDir, 'eslint.script.config.mjs');
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    writeFileSync(
+      scriptEslintConfigPath,
+      `import gasalarm from '${pluginUrl}';
+export default [
+  {
+    files: ['**/*.js'],
+    languageOptions: { sourceType: 'script' },
+    plugins: { gasalarm },
+    rules: gasalarm.configs.recommended.rules,
+  },
+];
+`,
+      'utf8',
+    );
     expect(getOxlintLines(oxlintConfigPath, scriptShadowFile)).toEqual([]);
-    expect(getEslintLines(eslintConfigPath, scriptShadowFile)).toEqual([]);
+    expect(getEslintLines(scriptEslintConfigPath, scriptShadowFile)).toEqual(
+      [],
+    );
   });
 
   describe('playground/fullstack directory-scoped integration', () => {
