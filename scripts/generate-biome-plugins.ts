@@ -58,7 +58,6 @@ ${ctorGlobals
 ${memberGlobals
   .map(
     (g) => `  \`${g.name}.$prop\` as $node where {
-    not $node <: within \`typeof ${g.name}.$prop\`,
     register_diagnostic(
       span = $node,
       message = "Global '${g.name}' is unavailable in Google Apps Script V8 runtime. ${g.alternative}",
@@ -91,7 +90,8 @@ language js(typescript);
 or {
   \`import $clause from $src\` as $node where {
     $src <: r"${builtinRegex}",
-    not $node <: r"^import\\s+type\\s+(?:\\*|\\{|[A-Za-z_$][\\w$]*\\s+from\\b)[\\s\\S]*$",
+    not $node <: r"^import\\s+type\\s*(?:\\*|\\{)[\\s\\S]*$",
+    not $node <: r"^import\\s+type\\s+[A-Za-z_$][\\w$]*\\s+from\\b[\\s\\S]*$",
     not $node <: r"^import\\s+\\{\\s*type\\s+[^,}]+(?:\\s*,\\s*type\\s+[^,}]+)*\\s*,?\\s*\\}\\s+from\\b[\\s\\S]*$",
     register_diagnostic(
       span = $node,
@@ -118,6 +118,15 @@ or {
     )
   },
   \`export * from $src\` as $node where {
+    $src <: r"${builtinRegex}",
+    not $node <: r"^export\\s+type\\b[\\s\\S]*$",
+    register_diagnostic(
+      span = $node,
+      message = "Node.js built-in module is unavailable in Google Apps Script V8 runtime. Use GAS built-in services instead.",
+      severity = "error"
+    )
+  },
+  \`export * as $ns from $src\` as $node where {
     $src <: r"${builtinRegex}",
     not $node <: r"^export\\s+type\\b[\\s\\S]*$",
     register_diagnostic(

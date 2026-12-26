@@ -348,19 +348,23 @@ export default [
     expect(getBiomeLines(biomeConfigPath, filePath)).toEqual(expectedLines);
   });
 
-  it('handles typeof call expressions and value imports named type across Oxlint, ESLint, and Biome', () => {
+  it('handles typeof expressions, namespace re-exports, and type-only import edge cases across Oxlint, ESLint, and Biome', () => {
     const edgeFile = join(tempDir, 'edge-cases.ts');
     writeFileSync(
       edgeFile,
       `import type from 'fs';
-export function edgeCases() {
+import type{ Stats } from 'node:fs';
+export * as fsNs from 'node:fs';
+export type * as pathNs from 'node:path';
+export function edgeCases(s: Stats) {
   const t = typeof (globalThis.fetch('https://example.com'));
-  return [type, t];
+  const envType = typeof process.env;
+  return [type, s, t, envType];
 }
 `,
       'utf8',
     );
-    const expectedLines = [1, 3];
+    const expectedLines = [1, 3, 6, 7];
     expect(getOxlintLines(oxlintConfigPath, edgeFile)).toEqual(expectedLines);
     expect(getEslintLines(eslintConfigPath, edgeFile)).toEqual(expectedLines);
     expect(getBiomeLines(biomeConfigPath, edgeFile)).toEqual(expectedLines);
