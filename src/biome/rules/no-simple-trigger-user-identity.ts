@@ -7,13 +7,19 @@ import {
   type SemanticModel,
 } from '@biomejs/runtime/plugin';
 import { SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET } from '../../spec.js';
-import { isValueShadowed, unwrapParenthesized } from '../helpers.js';
+import {
+  getLiteralMemberNameText,
+  getMemberPropertyName,
+  getStringLiteralText,
+  isValueShadowed,
+  unwrapParenthesized,
+} from '../helpers.js';
 import {
   type BiomeFunctionNode,
   collectBiomeHelperCalls,
   collectTopLevelBiomeFunctions,
   findSimpleTriggerBiomeFunctions,
-  walkBiomeAst,
+  walkBiomeFunctionExecutableParts,
 } from '../simple-trigger-helpers.js';
 
 interface BiomeSessionHit {
@@ -26,26 +32,30 @@ function findDirectBiomeSessionCalls(
   model: SemanticModel,
 ): BiomeSessionHit[] {
   const hits: BiomeSessionHit[] = [];
-  walkBiomeAst(fnNode.body, (node) => {
+  walkBiomeFunctionExecutableParts(fnNode, (node) => {
     if (node.kind !== 'JS_CALL_EXPRESSION') return;
     const callee = unwrapParenthesized(node.callee);
-    if (callee?.kind !== 'JS_STATIC_MEMBER_EXPRESSION') return;
-    const obj = unwrapParenthesized(callee.object);
-    const member = callee.member;
     if (
-      obj?.kind !== 'JS_IDENTIFIER_EXPRESSION' ||
-      !obj.name ||
-      obj.name.valueToken !== 'Session' ||
-      member?.kind !== 'JS_NAME' ||
-      !member.valueToken
+      callee?.kind !== 'JS_STATIC_MEMBER_EXPRESSION' &&
+      callee?.kind !== 'JS_COMPUTED_MEMBER_EXPRESSION'
     ) {
       return;
     }
-    if (!SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET.has(member.valueToken)) {
+    const method = getMemberPropertyName(callee);
+    if (method === null) return;
+    const obj = unwrapParenthesized(callee.object);
+    if (
+      obj?.kind !== 'JS_IDENTIFIER_EXPRESSION' ||
+      !obj.name ||
+      obj.name.valueToken !== 'Session'
+    ) {
+      return;
+    }
+    if (!SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET.has(method)) {
       return;
     }
     if (isValueShadowed(model, obj.name)) return;
-    hits.push({ node, method: member.valueToken });
+    hits.push({ node, method });
   });
   return hits;
 }
@@ -80,7 +90,7 @@ function findBiomeEventUserReferences(
   const firstBinding = getFirstParamBinding(fnNode);
   if (!firstBinding) return [];
 
-  // Destructured parameter: function onEdit({ user }) {}
+  // Destructured parameter: function onEdit({ user }) {}, { 'user': u }, or { ['user']: u }
   if (firstBinding.kind === 'JS_OBJECT_BINDING_PATTERN') {
     const hits: Array<{ node: AnyJsAstNode; param: string }> = [];
     for (const prop of firstBinding.properties) {
@@ -90,12 +100,18 @@ function findBiomeEventUserReferences(
         prop.identifier.nameToken === 'user'
       ) {
         hits.push({ node: prop, param: 'e' });
-      } else if (
-        prop.kind === 'JS_OBJECT_BINDING_PATTERN_PROPERTY' &&
-        prop.member?.kind === 'JS_LITERAL_MEMBER_NAME' &&
-        prop.member.value === 'user'
-      ) {
-        hits.push({ node: prop, param: 'e' });
+      } else if (prop.kind === 'JS_OBJECT_BINDING_PATTERN_PROPERTY') {
+        if (
+          prop.member?.kind === 'JS_LITERAL_MEMBER_NAME' &&
+          getLiteralMemberNameText(prop.member.value) === 'user'
+        ) {
+          hits.push({ node: prop, param: 'e' });
+        } else if (
+          prop.member?.kind === 'JS_COMPUTED_MEMBER_NAME' &&
+          getStringLiteralText(prop.member.expression) === 'user'
+        ) {
+          hits.push({ node: prop, param: 'e' });
+        }
       }
     }
     return hits;
@@ -121,11 +137,9 @@ function findBiomeEventUserReferences(
       while (parent?.kind === 'JS_PARENTHESIZED_EXPRESSION') {
         parent = parent.parent;
       }
-      if (
-        parent?.kind === 'JS_STATIC_MEMBER_EXPRESSION' &&
-        parent.member?.kind === 'JS_NAME' &&
-        parent.member.valueToken === 'user'
-      ) {
+      // Static `e.user` or computed `e['user']` (since `member` is a static name or
+      // string literal, `identExpr` is guaranteed to be `parent.object`, not `parent.member`)
+      if (getMemberPropertyName(parent) === 'user' && parent) {
         hits.push({ node: parent, param: paramName });
       }
     }
@@ -133,14 +147,18 @@ function findBiomeEventUserReferences(
   }
 
   // Fallback walk if semantic binding is unavailable
-  walkBiomeAst(fnNode.body, (node) => {
-    if (node.kind !== 'JS_STATIC_MEMBER_EXPRESSION') return;
+  walkBiomeFunctionExecutableParts(fnNode, (node) => {
+    if (
+      node.kind !== 'JS_STATIC_MEMBER_EXPRESSION' &&
+      node.kind !== 'JS_COMPUTED_MEMBER_EXPRESSION'
+    ) {
+      return;
+    }
+    if (getMemberPropertyName(node) !== 'user') return;
     const obj = unwrapParenthesized(node.object);
     if (
       obj?.kind === 'JS_IDENTIFIER_EXPRESSION' &&
-      obj.name?.valueToken === paramName &&
-      node.member?.kind === 'JS_NAME' &&
-      node.member.valueToken === 'user'
+      obj.name?.valueToken === paramName
     ) {
       hits.push({ node, param: paramName });
     }

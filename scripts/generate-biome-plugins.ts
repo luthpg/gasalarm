@@ -7,6 +7,7 @@ import {
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
+  PROTECTION_CHAINABLE_METHODS,
   PROTECTION_COLLIDING_SHARING_METHOD_SET,
   RECOMMENDED_RULE_NAMES,
   RULE_NAMES,
@@ -271,18 +272,33 @@ ${arrayLoopPatterns}
 writeRule('no-api-in-loop', apiInLoopGrit);
 
 // Shared function boundary node list for GritQL top-level checks
+// Uses JsFunctionBody / JsParameters / arrow body rather than full method member nodes
+// so computed method/getter/setter names (`{ [expr]() {} }`) evaluate in the enclosing scope.
 const functionBoundariesGrit = `or {
-      JsFunctionDeclaration(),
-      JsFunctionExportDefaultDeclaration(),
-      JsFunctionExpression(),
-      JsArrowFunctionExpression(),
-      JsMethodObjectMember(),
-      JsGetterObjectMember(),
-      JsSetterObjectMember(),
-      JsMethodClassMember(),
-      JsGetterClassMember(),
-      JsSetterClassMember(),
-      JsConstructorClassMember()
+      JsFunctionBody(),
+      JsParameters(),
+      JsArrowFunctionExpression(body = $b) where {
+        or { $node <: $b, $node <: within $b }
+      }
+    }`;
+
+// Comment-tolerant whitespace separator for GritQL keyword token boundaries (linear-time, disjoint branches)
+const gritWsOrComment = '(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n]*\\n)+';
+
+// Escape-safe RegExp 'v' flag matcher for string literals and untagged no-substitution templates
+const regexpVFlagMatcher = `or {
+      and {
+        $flags <: JsStringLiteralExpression(),
+        or {
+          $flags <: r"^\\"(?:[^\\"\\\\]|\\\\[\\s\\S])*(?:v|\\\\x76|\\\\u0076|\\\\u\\{0*76\\}|\\\\166)(?:[^\\"\\\\]|\\\\[\\s\\S])*\\"$",
+          $flags <: r"^'(?:[^'\\\\]|\\\\[\\s\\S])*(?:v|\\\\x76|\\\\u0076|\\\\u\\{0*76\\}|\\\\166)(?:[^'\\\\]|\\\\[\\s\\S])*'$"
+        }
+      },
+      and {
+        $flags <: JsTemplateExpression(tag = .),
+        not $flags <: JsTemplateExpression(elements = contains JsTemplateElement()),
+        $flags <: r"^\`(?:[^\`\\\\]|\\\\[\\s\\S])*(?:v|\\\\x76|\\\\u0076|\\\\u\\{0*76\\})(?:[^\`\\\\]|\\\\[\\s\\S])*\`$"
+      }
     }`;
 
 // 7. no-unsupported-syntax
@@ -299,7 +315,7 @@ or {
     )
   },
   JsForOfStatement() as $node where {
-    $node <: r"^for\\s+await\\b[\\s\\S]*$",
+    $node <: r"^for${gritWsOrComment}await\\b[\\s\\S]*$",
     not $node <: within ${functionBoundariesGrit},
     register_diagnostic(
       span = $node,
@@ -337,7 +353,7 @@ or {
     )
   },
   JsVariableDeclaration() as $node where {
-    $node <: r"^(?:await\\s+)?using\\b[\\s\\S]*$",
+    $node <: r"^(?:await${gritWsOrComment})?using\\b[\\s\\S]*$",
     register_diagnostic(
       span = $node,
       message = "'using' / 'await using' explicit resource management is unsupported in Google Apps Script V8 runtime. Use try/finally instead.",
@@ -345,7 +361,7 @@ or {
     )
   },
   JsForVariableDeclaration() as $node where {
-    $node <: r"^(?:await\\s+)?using\\b[\\s\\S]*$",
+    $node <: r"^(?:await${gritWsOrComment})?using\\b[\\s\\S]*$",
     register_diagnostic(
       span = $node,
       message = "'using' / 'await using' explicit resource management is unsupported in Google Apps Script V8 runtime. Use try/finally instead.",
@@ -361,7 +377,7 @@ or {
     )
   },
   \`new RegExp($pat, $flags)\` as $node where {
-    $flags <: r"^['\\"\`][^'\\"\`]*v[^'\\"\`]*['\\"\`]$",
+    ${regexpVFlagMatcher},
     register_diagnostic(
       span = $node,
       message = "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",
@@ -369,7 +385,7 @@ or {
     )
   },
   \`RegExp($pat, $flags)\` as $node where {
-    $flags <: r"^['\\"\`][^'\\"\`]*v[^'\\"\`]*['\\"\`]$",
+    ${regexpVFlagMatcher},
     register_diagnostic(
       span = $node,
       message = "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",
@@ -390,17 +406,11 @@ language js(typescript);
 \`$svc.$method($args)\` as $node where {
   $svc <: or { ${topLevelSvcOr} },
   not $node <: within or {
-    JsFunctionDeclaration(),
-    JsFunctionExportDefaultDeclaration(),
-    JsFunctionExpression(),
-    JsArrowFunctionExpression(),
-    JsMethodObjectMember(),
-    JsGetterObjectMember(),
-    JsSetterObjectMember(),
-    JsMethodClassMember(),
-    JsGetterClassMember(),
-    JsSetterClassMember(),
-    JsConstructorClassMember(),
+    JsFunctionBody(),
+    JsParameters(),
+    JsArrowFunctionExpression(body = $b) where {
+      or { $node <: $b, $node <: within $b }
+    },
     JsClassDeclaration(),
     JsClassExpression(),
     JsClassExportDefaultDeclaration()
@@ -421,7 +431,9 @@ const simpleTriggerOr = SIMPLE_TRIGGER_NAMES.map((name) => `\`${name}\``).join(
 const withinSimpleTriggerGrit = `within or {
     \`function $tname($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } },
     \`$tname = ($params) => $body\` where { $tname <: or { ${simpleTriggerOr} } },
-    \`$tname = function($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } }
+    \`$tname = $param => $body\` where { $tname <: or { ${simpleTriggerOr} } },
+    \`$tname = function($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } },
+    \`$tname = function $fnName($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } }
   }`;
 
 const restrictedSvcOr = SIMPLE_TRIGGER_RESTRICTED_SERVICES.map(
@@ -441,6 +453,15 @@ const restrictedMethodBranches = Array.from(restrictedMethodGroups.entries())
   )
   .join(',\n');
 
+const restrictedCallPatternBranches = Array.from(
+  restrictedMethodGroups.entries(),
+)
+  .map(
+    ([service, methods]) =>
+      `    \`$svc.$m($a)\` where { and { $svc <: \`${service}\`, $m <: or { ${methods.map((m) => `\`${m}\``).join(', ')} } } }`,
+  )
+  .join(',\n');
+
 const restrictedUiOr = SIMPLE_TRIGGER_RESTRICTED_UI_METHODS.map(
   (m) => `\`${m}\``,
 ).join(', ');
@@ -457,21 +478,48 @@ const nonCollidingSharingOr = nonCollidingSharingMethods
 const collidingSharingOr = collidingSharingMethods
   .map((m) => `\`${m}\``)
   .join(', ');
-
-const restrictedChainRegex = `[\\s\\S]*(?:(?:${SIMPLE_TRIGGER_RESTRICTED_SERVICES.join('|')})\\.|(?:SpreadsheetApp|DocumentApp|SlidesApp|FormApp)\\.(?:open|openById|openByUrl|create)\\s*\\(|ScriptApp\\.(?:newTrigger|deleteTrigger|getProjectTriggers|getUserTriggers|getOAuthToken|invalidateAuth|requireScopes|requireAllScopes)\\s*\\()[\\s\\S]*`;
+const protectionChainableOr = PROTECTION_CHAINABLE_METHODS.map(
+  (m) => `\`${m}\``,
+).join(', ');
 
 const simpleTriggerRestrictedApiGrit = `
 language js(typescript);
 
+pattern is_restricted_call() {
+  or {
+    \`$svc.$m($a)\` where { $svc <: or { ${restrictedSvcOr} } },
+${restrictedCallPatternBranches}
+  }
+}
+
+pattern has_restricted_in_receiver() {
+  or {
+    is_restricted_call(),
+    JsCallExpression(callee = JsStaticMemberExpression(object = has_restricted_in_receiver())),
+    JsCallExpression(callee = JsComputedMemberExpression(object = has_restricted_in_receiver())),
+    JsStaticMemberExpression(object = has_restricted_in_receiver()),
+    JsComputedMemberExpression(object = has_restricted_in_receiver())
+  }
+}
+
+pattern is_protection_receiver() {
+  or {
+    \`$r.protect($a)\`,
+    \`$r.getProtections($a)\`,
+    JsCallExpression(callee = JsStaticMemberExpression(object = is_protection_receiver(), member = or { ${protectionChainableOr} })),
+    JsComputedMemberExpression(object = is_protection_receiver())
+  }
+}
+
 \`$obj.$method($args)\` as $node where {
   $node <: ${withinSimpleTriggerGrit},
-  not $obj <: r"${restrictedChainRegex}",
+  not $obj <: has_restricted_in_receiver(),
   or {
     $obj <: or { ${restrictedSvcOr} },
 ${restrictedMethodBranches},
     $method <: or { ${restrictedUiOr} },
     $method <: or { ${nonCollidingSharingOr} },
-    and { $method <: or { ${collidingSharingOr} }, not $obj <: r"[\\s\\S]*\\.(?:protect|getProtections)\\s*\\([\\s\\S]*" }
+    and { $method <: or { ${collidingSharingOr} }, not $obj <: is_protection_receiver() }
   },
   register_diagnostic(
     span = $node,

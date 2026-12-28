@@ -1,5 +1,5 @@
 import { CONTAINER_BOUND_API_MAP } from '../../spec.js';
-import { unwrapChainExpression } from '../helpers.js';
+import { getMemberPropertyName, unwrapChainExpression } from '../helpers.js';
 import { type AstNode, isShadowedInScope, type RuleModule } from '../types.js';
 
 export const noContainerBoundApi: RuleModule = {
@@ -22,18 +22,13 @@ export const noContainerBoundApi: RuleModule = {
         const callee = unwrapChainExpression(
           node.callee as AstNode | undefined,
         );
-        if (callee?.type !== 'MemberExpression' || callee.computed) return;
+        const method = getMemberPropertyName(callee);
+        if (!callee || method === null) return;
         const obj = unwrapChainExpression(callee.object as AstNode | undefined);
-        const prop = callee.property as AstNode | undefined;
-        if (
-          obj?.type !== 'Identifier' ||
-          typeof obj.name !== 'string' ||
-          prop?.type !== 'Identifier' ||
-          typeof prop.name !== 'string'
-        ) {
+        if (obj?.type !== 'Identifier' || typeof obj.name !== 'string') {
           return;
         }
-        const spec = CONTAINER_BOUND_API_MAP.get(`${obj.name}.${prop.name}`);
+        const spec = CONTAINER_BOUND_API_MAP.get(`${obj.name}.${method}`);
         if (!spec) return;
         if (isShadowedInScope(context, obj, obj.name)) return;
 

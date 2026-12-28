@@ -11,7 +11,7 @@ Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance an
 | `gasalarm/no-unsupported-globals` | `error` | Disallows Web/DOM/Node.js globals unavailable in GAS V8 (`fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `process`, `Buffer`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `HTMLElement`, `Worker`, `BroadcastChannel`, `MessageChannel`, etc.; `typeof` guards are allowed) |
 | `gasalarm/no-node-builtins` | `error` | Disallows importing/re-exporting/requiring `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.; `import type` / `export type` are allowed) |
 | `gasalarm/no-private-fields` | `error` | Disallows `#private` class fields/methods (unsupported in GAS V8; also owns `static #field` without duplicating `no-static-class-fields`) |
-| `gasalarm/no-static-class-fields` | `error` | Disallows `static field = ...` declarations (unsupported in GAS V8) |
+| `gasalarm/no-static-class-fields` | `error` | Disallows `static field = ...` declarations (unsupported in GAS V8; `static #field` is handled by `no-private-fields` and `static accessor` by `no-unsupported-syntax` to avoid duplicate diagnostics) |
 | `gasalarm/no-async-trigger` | `error` | Disallows `async` on GAS entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit`) |
 | `gasalarm/no-api-in-loop` | `warn` | Warns on `getValue()` / `setValue()` / `appendRow()` etc. inside loops and array iteration callbacks |
 | `gasalarm/no-unsupported-syntax` | `error` | Disallows syntax unsupported in GAS V8: top-level `await` / `for await...of`, dynamic `import()` (excluding Node built-ins handled by `no-node-builtins`), `import.meta`, class `static { ... }` blocks, `accessor` fields, `using` / `await using`, and RegExp `v` flag |
@@ -111,7 +111,11 @@ Reference the generated `.grit` files directly in `plugins`:
     "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-private-fields.grit",
     "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-static-class-fields.grit",
     "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-async-trigger.grit",
-    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-api-in-loop.grit"
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-api-in-loop.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-unsupported-syntax.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-top-level-side-effects.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-simple-trigger-restricted-api.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-simple-trigger-user-identity.grit"
   ]
 }
 ```

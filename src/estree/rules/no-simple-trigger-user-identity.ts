@@ -3,8 +3,10 @@ import {
   collectHelperCallsInFunction,
   collectTopLevelFunctions,
   findSimpleTriggerFunctions,
+  getMemberPropertyName,
+  getStaticStringValue,
   unwrapChainExpression,
-  walkAst,
+  walkFunctionExecutableParts,
 } from '../helpers.js';
 import {
   type AstNode,
@@ -23,24 +25,17 @@ function findDirectSessionIdentityCalls(
   context: RuleContext,
 ): SessionIdentityHit[] {
   const hits: SessionIdentityHit[] = [];
-  walkAst(fnNode.body as AstNode | undefined, (node) => {
+  walkFunctionExecutableParts(fnNode, (node) => {
     if (node.type !== 'CallExpression') return;
     const callee = unwrapChainExpression(node.callee as AstNode | undefined);
-    if (callee?.type !== 'MemberExpression' || callee.computed) return;
+    const method = getMemberPropertyName(callee);
+    if (!callee || method === null) return;
     const obj = unwrapChainExpression(callee.object as AstNode | undefined);
-    const prop = callee.property as AstNode | undefined;
-    if (
-      obj?.type !== 'Identifier' ||
-      obj.name !== 'Session' ||
-      prop?.type !== 'Identifier' ||
-      typeof prop.name !== 'string'
-    ) {
-      return;
-    }
-    if (!SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET.has(prop.name)) return;
+    if (obj?.type !== 'Identifier' || obj.name !== 'Session') return;
+    if (!SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET.has(method)) return;
     if (isShadowedInScope(context, obj, 'Session')) return;
 
-    hits.push({ node, method: prop.name });
+    hits.push({ node, method });
   });
   return hits;
 }
@@ -71,6 +66,15 @@ function isShadowedInsideTrigger(
   return false;
 }
 
+function isDestructuredUserKey(prop: AstNode): boolean {
+  const key = prop.key as AstNode | undefined;
+  if (!prop.computed) {
+    if (key?.type === 'Identifier' && key.name === 'user') return true;
+    return getStaticStringValue(key) === 'user';
+  }
+  return getStaticStringValue(key) === 'user';
+}
+
 function findEventUserReferences(
   fnNode: AstNode,
   context: RuleContext,
@@ -83,16 +87,15 @@ function findEventUserReferences(
   }
   if (!firstParam) return [];
 
-  // Destructured event parameter: function onEdit({ user }) {}
+  // Destructured event parameter: function onEdit({ user }) {} or { 'user': u } or { ['user']: u }
   if (
     firstParam.type === 'ObjectPattern' &&
     Array.isArray(firstParam.properties)
   ) {
     const hits: Array<{ node: AstNode; param: string }> = [];
     for (const prop of firstParam.properties as AstNode[]) {
-      if (prop.type !== 'Property' || prop.computed) continue;
-      const key = prop.key as AstNode | undefined;
-      if (key?.type === 'Identifier' && key.name === 'user') {
+      if (prop.type !== 'Property') continue;
+      if (isDestructuredUserKey(prop)) {
         hits.push({ node: prop, param: 'e' });
       }
     }
@@ -105,16 +108,11 @@ function findEventUserReferences(
   const paramName = firstParam.name;
   const hits: Array<{ node: AstNode; param: string }> = [];
 
-  walkAst(fnNode.body as AstNode | undefined, (node) => {
-    if (node.type !== 'MemberExpression' || node.computed) return;
+  walkFunctionExecutableParts(fnNode, (node) => {
+    const propName = getMemberPropertyName(node);
+    if (propName !== 'user') return;
     const obj = unwrapChainExpression(node.object as AstNode | undefined);
-    const prop = node.property as AstNode | undefined;
-    if (
-      obj?.type !== 'Identifier' ||
-      obj.name !== paramName ||
-      prop?.type !== 'Identifier' ||
-      prop.name !== 'user'
-    ) {
+    if (obj?.type !== 'Identifier' || obj.name !== paramName) {
       return;
     }
     if (isShadowedInsideTrigger(context, obj, paramName, fnNode)) return;

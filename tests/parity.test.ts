@@ -1295,13 +1295,222 @@ export function okStandalone() {
       cbShadowFile,
       `export function shadowed(SpreadsheetApp: { getActiveSpreadsheet(): void }) {
   SpreadsheetApp.getActiveSpreadsheet();
+  SpreadsheetApp['getActiveSpreadsheet']();
+}
+export function bracketContainerBound() {
+  SpreadsheetApp['getUi']();
+  PropertiesService[\`getDocumentProperties\`]();
 }
 `,
       'utf8',
     );
-    expect(getOxlintLines(cbOxlintCfg, cbShadowFile)).toEqual([]);
-    expect(getEslintLines(cbEslintCfg, cbShadowFile)).toEqual([]);
-    expect(getBiomeLines(cbBiomeJsCfg, cbShadowFile)).toEqual([]);
+    expect(getOxlintLines(cbOxlintCfg, cbShadowFile)).toEqual([6, 7]);
+    expect(getEslintLines(cbEslintCfg, cbShadowFile)).toEqual([6, 7]);
+    expect(getBiomeLines(cbBiomeJsCfg, cbShadowFile)).toEqual([6, 7]);
+  });
+
+  it('handles PR #6 review regressions: comment-separated syntax, RegExp flags, computed keys, trigger forms, receiver chains, default params, Protection scoping, and bracket/destructured keys', () => {
+    // 1. 4-engine parity cases (#1, #2, #3, #4, #5, #6, #7, #10)
+    const fourEngineFile = join(tempDir, 'pr6-four-engine.ts');
+    writeFileSync(
+      fourEngineFile,
+      `const value = 'g';
+const okTemplate = new RegExp('x', \`\${value}\`);
+const okVerticalTab = new RegExp('x', '\\v');
+const badEscapedBackslashV = new RegExp('x', '\\\\v');
+const badHexV = RegExp('x', '\\x76');
+const badUnicodeV = new RegExp('x', '\\u0076');
+const badTemplateV = RegExp('x', \`v\`);
+for /* comment */ await (const item of items) {
+  void item;
+}
+async function usingWithComment(getRes: () => Disposable, list: AsyncDisposable[]) {
+  await /* comment */ using r = getRes();
+  for (await /* comment */ using a of list) {
+    void [r, a];
+  }
+}
+const computedSideEffects = {
+  [PropertiesService.getScriptProperties().getProperty('K')]() {
+    return PropertiesService.getScriptProperties();
+  },
+  get [PropertiesService.getScriptProperties().getProperty('G')]() {
+    return PropertiesService.getScriptProperties();
+  },
+};
+const computedAwait = {
+  [await Promise.resolve('m')]() {
+    return 1;
+  },
+};
+class ComputedAwaitClass {
+  [await Promise.resolve('c')]() {
+    return 1;
+  }
+  async okMethod() {
+    return await Promise.resolve(1);
+  }
+}
+const onEdit = function handler() {
+  UrlFetchApp.fetch('https://example.com');
+};
+const onSelectionChange = e => {
+  void e;
+  UrlFetchApp.fetch('https://example.com');
+};
+function onOpen(sheet: any) {
+  sheet.protect().setWarningOnly(true).addEditor('ok@example.com');
+  sheet.getRange('A1').protect().getRange().getSheet().getParent().addEditor('bad@example.com');
+  SpreadsheetApp.getActiveSpreadsheet().getSheetByName('DriveApp.').getParent().addEditor('bad@example.com');
+  SpreadsheetApp.getActiveSpreadsheet().getSheetByName('.protect(').getParent().addEditor('bad@example.com');
+}
+export {
+  okTemplate,
+  okVerticalTab,
+  badEscapedBackslashV,
+  badHexV,
+  badUnicodeV,
+  badTemplateV,
+  usingWithComment,
+  computedSideEffects,
+  computedAwait,
+  ComputedAwaitClass,
+  onEdit,
+  onSelectionChange,
+  onOpen,
+};
+`,
+      'utf8',
+    );
+    const expectedFourEngine = [
+      4, 5, 6, 7, 8, 12, 13, 18, 21, 26, 31, 39, 43, 47, 48, 49,
+    ];
+    expect(getOxlintLines(oxlintConfigPath, fourEngineFile)).toEqual(
+      expectedFourEngine,
+    );
+    expect(getEslintLines(eslintConfigPath, fourEngineFile)).toEqual(
+      expectedFourEngine,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, fourEngineFile)).toEqual(
+      expectedFourEngine,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, fourEngineFile)).toEqual(
+      expectedFourEngine,
+    );
+
+    // 2. 3-engine semantic cases (#9 default params, #11 scoped Protection bindings)
+    const threeEngineFile = join(tempDir, 'pr6-three-engine.ts');
+    writeFileSync(
+      threeEngineFile,
+      `function helperWithDefault(value = UrlFetchApp.fetch('https://example.com')) {
+  return value;
+}
+function nestedCaller() {
+  return helperWithDefault();
+}
+export function onOpen(sheet: any) {
+  const target = SpreadsheetApp.getActiveSpreadsheet();
+  {
+    const target = sheet.protect();
+    target.addEditor('ok@example.com');
+  }
+  target.addEditor('bad@example.com');
+  return nestedCaller();
+}
+`,
+      'utf8',
+    );
+    const expectedThreeEngine = [13, 14];
+    expect(getOxlintLines(oxlintConfigPath, threeEngineFile)).toEqual(
+      expectedThreeEngine,
+    );
+    expect(getEslintLines(eslintConfigPath, threeEngineFile)).toEqual(
+      expectedThreeEngine,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, threeEngineFile)).toEqual(
+      expectedThreeEngine,
+    );
+
+    // 3. 3-engine user-identity bracket notation & destructured string keys (#9, #15, #16)
+    const idOxlintCfg = join(tempDir, 'oxlint.id-pr6.json');
+    writeFileSync(
+      idOxlintCfg,
+      JSON.stringify({
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: { [`${PLUGIN_NAME}/no-simple-trigger-user-identity`]: 'warn' },
+      }),
+      'utf8',
+    );
+    const idEslintCfg = join(tempDir, 'eslint.id-pr6.config.mjs');
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+    writeFileSync(
+      idEslintCfg,
+      `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: { '${PLUGIN_NAME}/no-simple-trigger-user-identity': 'warn' },
+  },
+];
+`,
+      'utf8',
+    );
+    const idBiomeJsCfg = join(tempDir, 'biome.id-pr6.js.json');
+    writeFileSync(
+      idBiomeJsCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'js',
+            'no-simple-trigger-user-identity.js',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+    const idFile = join(tempDir, 'pr6-user-identity.ts');
+    writeFileSync(
+      idFile,
+      `function readDefault(u = Session['getActiveUser']()) {
+  return u;
+}
+export function onOpen(e: any) {
+  const lookup: Record<string, unknown> = {};
+  const safe = lookup[e];
+  const a = e['user'];
+  const b = e[\`user\`];
+  const c = Session['getEffectiveUser']();
+  return [safe, a, b, c, readDefault()];
+}
+export function onEdit({ 'user': u }: any) {
+  return u;
+}
+export function onSelectionChange({ ['user']: u }: any) {
+  return u;
+}
+`,
+      'utf8',
+    );
+    const expectedIdLines = [7, 8, 9, 10, 12, 15];
+    expect(getOxlintLines(idOxlintCfg, idFile)).toEqual(expectedIdLines);
+    expect(getEslintLines(idEslintCfg, idFile)).toEqual(expectedIdLines);
+    expect(getBiomeLines(idBiomeJsCfg, idFile)).toEqual(expectedIdLines);
   });
 
   describe('playground/fullstack directory-scoped integration', () => {

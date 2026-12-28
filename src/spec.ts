@@ -597,6 +597,39 @@ export const PROTECTION_COLLIDING_SHARING_METHOD_SET = new Set<string>(
   PROTECTION_COLLIDING_SHARING_METHODS,
 );
 
+/**
+ * Methods on GAS Protection (fluent builders returning Protection) and standard
+ * Array methods on Protection[] that preserve a Protection receiver type.
+ * Calls to methods outside this set (e.g. getRange(), getSheet(), getParent())
+ * switch the receiver type away from Protection.
+ */
+export const PROTECTION_CHAINABLE_METHODS: readonly string[] = [
+  'addEditor',
+  'addEditors',
+  'removeEditor',
+  'removeEditors',
+  'setDescription',
+  'setDomainEdit',
+  'setNamedRange',
+  'setRange',
+  'setRangeName',
+  'setUnprotectedRanges',
+  'setWarningOnly',
+  'at',
+  'find',
+  'pop',
+  'shift',
+  'filter',
+  'slice',
+  'concat',
+  'reverse',
+  'sort',
+] as const;
+
+export const PROTECTION_CHAINABLE_METHOD_SET = new Set<string>(
+  PROTECTION_CHAINABLE_METHODS,
+);
+
 export const SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS: readonly string[] = [
   'getActiveUser',
   'getEffectiveUser',

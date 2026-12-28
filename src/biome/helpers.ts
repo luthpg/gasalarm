@@ -265,3 +265,39 @@ export function isNodeBuiltinSpecifier(specifier: string): boolean {
   const root = specifier.split('/')[0];
   return NODE_BUILTIN_SET.has(root);
 }
+
+/**
+ * Extracts the static property name from a static (`obj.prop`) or computed
+ * string-literal (`obj['prop']`, ``obj[`prop`]``) member expression.
+ */
+export function getMemberPropertyName(
+  node: AnyJsAstNode | undefined,
+): string | null {
+  if (node?.kind === 'JS_STATIC_MEMBER_EXPRESSION') {
+    return node.member?.kind === 'JS_NAME'
+      ? (node.member.valueToken ?? null)
+      : null;
+  }
+  if (node?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION') {
+    return getStringLiteralText(node.member);
+  }
+  return null;
+}
+
+/**
+ * Decodes the raw token text of a `JS_LITERAL_MEMBER_NAME` (which may be an
+ * unquoted identifier like `user` or a quoted string literal like `'user'`).
+ */
+export function getLiteralMemberNameText(
+  raw: string | undefined,
+): string | null {
+  if (!raw) return null;
+  if (raw.length >= 2) {
+    const first = raw[0];
+    const last = raw[raw.length - 1];
+    if ((first === "'" && last === "'") || (first === '"' && last === '"')) {
+      return decodeJsStringLiteral(raw.slice(1, -1));
+    }
+  }
+  return raw;
+}

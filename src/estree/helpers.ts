@@ -1,5 +1,6 @@
 import {
   NODE_BUILTIN_SET,
+  PROTECTION_CHAINABLE_METHOD_SET,
   PROTECTION_COLLIDING_SHARING_METHOD_SET,
   SIMPLE_TRIGGER_RESTRICTED_METHOD_MAP,
   SIMPLE_TRIGGER_RESTRICTED_SERVICE_SET,
@@ -7,7 +8,12 @@ import {
   SIMPLE_TRIGGER_SET,
   SIMPLE_TRIGGER_SHARING_METHOD_SET,
 } from '../spec.js';
-import { type AstNode, isShadowedInScope, type RuleContext } from './types.js';
+import {
+  type AstNode,
+  isShadowedInScope,
+  type RuleContext,
+  type ScopeVariable,
+} from './types.js';
 
 export function isNodeBuiltinSpecifier(specifier: string): boolean {
   if (specifier.startsWith('node:')) {
@@ -41,6 +47,23 @@ export function getStaticStringValue(node: AstNode | undefined): string | null {
   return null;
 }
 
+/**
+ * Extracts the static property name from a dot (`obj.prop`) or static
+ * computed string (`obj['prop']`, ``obj[`prop`]``) MemberExpression.
+ */
+export function getMemberPropertyName(
+  member: AstNode | undefined,
+): string | null {
+  if (member?.type !== 'MemberExpression') return null;
+  const prop = member.property as AstNode | undefined;
+  if (!member.computed) {
+    return prop?.type === 'Identifier' && typeof prop.name === 'string'
+      ? prop.name
+      : null;
+  }
+  return getStaticStringValue(prop);
+}
+
 export function walkAst(
   node: AstNode | undefined | null,
   visitor: (current: AstNode) => boolean | undefined,
@@ -68,6 +91,22 @@ export function walkAst(
       walkAst(value as AstNode, visitor);
     }
   }
+}
+
+/**
+ * Walks both default parameter expressions and the function body, since
+ * default parameter initializers execute when the function is invoked.
+ */
+export function walkFunctionExecutableParts(
+  fnNode: AstNode,
+  visitor: (current: AstNode) => boolean | undefined,
+): void {
+  if (Array.isArray(fnNode.params)) {
+    for (const param of fnNode.params as AstNode[]) {
+      walkAst(param, visitor);
+    }
+  }
+  walkAst(fnNode.body as AstNode | undefined, visitor);
 }
 
 export function unwrapChainExpression(
@@ -147,7 +186,7 @@ export function collectHelperCallsInFunction(
   context: RuleContext,
 ): Array<{ name: string; callNode: AstNode }> {
   const calls: Array<{ name: string; callNode: AstNode }> = [];
-  walkAst(fnNode.body as AstNode | undefined, (node) => {
+  walkFunctionExecutableParts(fnNode, (node) => {
     if (node.type !== 'CallExpression') return;
     const callee = unwrapChainExpression(node.callee as AstNode | undefined);
     if (callee?.type !== 'Identifier' || typeof callee.name !== 'string') {
@@ -184,93 +223,160 @@ function isShadowedByNonTopLevel(
   return false;
 }
 
-function isDirectProtectionCall(node: AstNode | undefined): boolean {
-  const unwrapped = unwrapChainExpression(node);
+function resolveScopeVariable(
+  context: RuleContext,
+  node: AstNode,
+  name: string,
+): ScopeVariable | null {
+  const getScope = context.sourceCode?.getScope;
+  if (typeof getScope !== 'function') return null;
+  try {
+    let scope = getScope.call(context.sourceCode, node);
+    while (scope) {
+      const matched = scope.variables?.find((v) => v.name === name);
+      if (matched) return matched;
+      scope = scope.upper ?? undefined;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+interface ProtectionBindings {
+  readonly variables: Set<ScopeVariable>;
+  readonly fallbackNames: Set<string>;
+}
+
+function isProtectionDerivedExpr(
+  expr: AstNode | undefined,
+  bindings: ProtectionBindings,
+  context: RuleContext,
+): boolean {
+  const unwrapped = unwrapChainExpression(expr);
   if (!unwrapped) return false;
+
   if (unwrapped.type === 'CallExpression') {
     const callee = unwrapChainExpression(
       unwrapped.callee as AstNode | undefined,
     );
-    if (callee?.type === 'MemberExpression' && !callee.computed) {
-      const prop = callee.property as AstNode | undefined;
-      if (
-        prop?.type === 'Identifier' &&
-        (prop.name === 'protect' || prop.name === 'getProtections')
-      ) {
-        return true;
-      }
-      return isDirectProtectionCall(callee.object as AstNode | undefined);
+    const methodName = getMemberPropertyName(callee);
+    if (methodName === 'protect' || methodName === 'getProtections') {
+      return true;
     }
+    if (
+      callee?.type === 'MemberExpression' &&
+      methodName !== null &&
+      PROTECTION_CHAINABLE_METHOD_SET.has(methodName)
+    ) {
+      return isProtectionDerivedExpr(
+        callee.object as AstNode | undefined,
+        bindings,
+        context,
+      );
+    }
+    return false;
   }
+
   if (unwrapped.type === 'MemberExpression') {
-    return isDirectProtectionCall(unwrapped.object as AstNode | undefined);
+    // Only preserve Protection derivation for array element indexing (e.g. `protections[0]`)
+    if (unwrapped.computed) {
+      return isProtectionDerivedExpr(
+        unwrapped.object as AstNode | undefined,
+        bindings,
+        context,
+      );
+    }
+    return false;
   }
+
+  if (unwrapped.type === 'Identifier' && typeof unwrapped.name === 'string') {
+    const variable = resolveScopeVariable(context, unwrapped, unwrapped.name);
+    if (variable) {
+      return bindings.variables.has(variable);
+    }
+    return bindings.fallbackNames.has(unwrapped.name);
+  }
+
   return false;
 }
 
-function collectProtectionDerivedIdentifiers(fnNode: AstNode): Set<string> {
-  const derived = new Set<string>();
-  const body = fnNode.body as AstNode | undefined;
-  if (!body) return derived;
-
-  const isFromProtection = (expr: AstNode | undefined): boolean => {
-    const unwrapped = unwrapChainExpression(expr);
-    if (!unwrapped) return false;
-    if (isDirectProtectionCall(unwrapped)) return true;
-    if (unwrapped.type === 'Identifier' && typeof unwrapped.name === 'string') {
-      return derived.has(unwrapped.name);
-    }
-    if (unwrapped.type === 'MemberExpression') {
-      return isFromProtection(unwrapped.object as AstNode | undefined);
-    }
-    if (unwrapped.type === 'CallExpression') {
-      const callee = unwrapChainExpression(
-        unwrapped.callee as AstNode | undefined,
-      );
-      if (callee?.type === 'MemberExpression') {
-        return isFromProtection(callee.object as AstNode | undefined);
-      }
-    }
-    return false;
+function collectProtectionDerivedBindings(
+  fnNode: AstNode,
+  context: RuleContext,
+): ProtectionBindings {
+  const bindings: ProtectionBindings = {
+    variables: new Set<ScopeVariable>(),
+    fallbackNames: new Set<string>(),
   };
 
-  const addPatternIds = (pattern: AstNode | undefined): void => {
+  const addPatternIds = (
+    pattern: AstNode | undefined,
+    scopeAnchor?: AstNode,
+  ): void => {
     if (!pattern) return;
     if (pattern.type === 'Identifier' && typeof pattern.name === 'string') {
-      derived.add(pattern.name);
+      const variable = resolveScopeVariable(
+        context,
+        scopeAnchor ?? pattern,
+        pattern.name,
+      );
+      if (variable) {
+        bindings.variables.add(variable);
+      } else {
+        bindings.fallbackNames.add(pattern.name);
+      }
       return;
     }
     if (pattern.type === 'ArrayPattern' && Array.isArray(pattern.elements)) {
       for (const el of pattern.elements as Array<AstNode | null>) {
-        if (el) addPatternIds(el);
+        if (el) addPatternIds(el, scopeAnchor);
       }
     }
   };
 
   // Two passes allow chained bindings like `const list = sheet.getProtections(...); const p = list[0];`
   for (let pass = 0; pass < 2; pass++) {
-    walkAst(body, (node) => {
+    walkFunctionExecutableParts(fnNode, (node) => {
       if (node.type === 'VariableDeclarator') {
-        if (isFromProtection(node.init as AstNode | undefined)) {
-          addPatternIds(node.id as AstNode | undefined);
+        if (
+          isProtectionDerivedExpr(
+            node.init as AstNode | undefined,
+            bindings,
+            context,
+          )
+        ) {
+          addPatternIds(node.id as AstNode | undefined, node);
         }
         return;
       }
       if (node.type === 'AssignmentExpression') {
-        if (isFromProtection(node.right as AstNode | undefined)) {
+        if (
+          isProtectionDerivedExpr(
+            node.right as AstNode | undefined,
+            bindings,
+            context,
+          )
+        ) {
           addPatternIds(node.left as AstNode | undefined);
         }
         return;
       }
       if (node.type === 'ForOfStatement') {
-        if (isFromProtection(node.right as AstNode | undefined)) {
+        if (
+          isProtectionDerivedExpr(
+            node.right as AstNode | undefined,
+            bindings,
+            context,
+          )
+        ) {
           const left = node.left as AstNode | undefined;
           if (
             left?.type === 'VariableDeclaration' &&
             Array.isArray(left.declarations)
           ) {
             for (const decl of left.declarations as AstNode[]) {
-              addPatternIds(decl.id as AstNode | undefined);
+              addPatternIds(decl.id as AstNode | undefined, node);
             }
           } else {
             addPatternIds(left);
@@ -284,7 +390,11 @@ function collectProtectionDerivedIdentifiers(fnNode: AstNode): Set<string> {
         );
         if (
           callee?.type === 'MemberExpression' &&
-          isFromProtection(callee.object as AstNode | undefined) &&
+          isProtectionDerivedExpr(
+            callee.object as AstNode | undefined,
+            bindings,
+            context,
+          ) &&
           Array.isArray(node.arguments) &&
           node.arguments.length > 0
         ) {
@@ -295,14 +405,14 @@ function collectProtectionDerivedIdentifiers(fnNode: AstNode): Set<string> {
             Array.isArray(firstArg.params) &&
             firstArg.params.length > 0
           ) {
-            addPatternIds(firstArg.params[0] as AstNode | undefined);
+            addPatternIds(firstArg.params[0] as AstNode | undefined, firstArg);
           }
         }
       }
     });
   }
 
-  return derived;
+  return bindings;
 }
 
 export interface RestrictedApiViolation {
@@ -313,7 +423,7 @@ export interface RestrictedApiViolation {
 
 function classifyRestrictedCall(
   callNode: AstNode,
-  protectionIds: ReadonlySet<string>,
+  protectionBindings: ProtectionBindings,
   context: RuleContext,
 ): RestrictedApiViolation | null {
   const callee = unwrapChainExpression(callNode.callee as AstNode | undefined);
@@ -361,7 +471,7 @@ function classifyRestrictedCall(
   if (SIMPLE_TRIGGER_SHARING_METHOD_SET.has(method)) {
     if (
       PROTECTION_COLLIDING_SHARING_METHOD_SET.has(method) &&
-      isReceiverProtectionDerived(obj, protectionIds)
+      isProtectionDerivedExpr(obj, protectionBindings, context)
     ) {
       return null;
     }
@@ -374,40 +484,6 @@ function classifyRestrictedCall(
   }
 
   return null;
-}
-
-function isReceiverProtectionDerived(
-  receiver: AstNode | undefined,
-  protectionIds: ReadonlySet<string>,
-): boolean {
-  const unwrapped = unwrapChainExpression(receiver);
-  if (!unwrapped) return false;
-  if (isDirectProtectionCall(unwrapped)) return true;
-  if (
-    unwrapped.type === 'Identifier' &&
-    typeof unwrapped.name === 'string' &&
-    protectionIds.has(unwrapped.name)
-  ) {
-    return true;
-  }
-  if (unwrapped.type === 'MemberExpression') {
-    return isReceiverProtectionDerived(
-      unwrapped.object as AstNode | undefined,
-      protectionIds,
-    );
-  }
-  if (unwrapped.type === 'CallExpression') {
-    const callee = unwrapChainExpression(
-      unwrapped.callee as AstNode | undefined,
-    );
-    if (callee?.type === 'MemberExpression') {
-      return isReceiverProtectionDerived(
-        callee.object as AstNode | undefined,
-        protectionIds,
-      );
-    }
-  }
-  return false;
 }
 
 function hasRestrictedCallInReceiverChain(
@@ -437,20 +513,21 @@ function hasRestrictedCallInReceiverChain(
 }
 
 /**
- * Finds direct restricted API calls in a function body, deduplicating
- * chained violations so only the innermost violation per chain is returned.
+ * Finds direct restricted API calls in a function (including default parameter
+ * expressions), deduplicating chained violations so only the innermost
+ * violation per chain is returned.
  */
 export function findDirectRestrictedApiViolations(
   fnNode: AstNode,
   context: RuleContext,
 ): RestrictedApiViolation[] {
-  const protectionIds = collectProtectionDerivedIdentifiers(fnNode);
+  const protectionBindings = collectProtectionDerivedBindings(fnNode, context);
   const rawViolations: RestrictedApiViolation[] = [];
   const restrictedCallNodes = new Set<AstNode>();
 
-  walkAst(fnNode.body as AstNode | undefined, (node) => {
+  walkFunctionExecutableParts(fnNode, (node) => {
     if (node.type !== 'CallExpression') return;
-    const violation = classifyRestrictedCall(node, protectionIds, context);
+    const violation = classifyRestrictedCall(node, protectionBindings, context);
     if (violation) {
       rawViolations.push(violation);
       restrictedCallNodes.add(node);

@@ -26,11 +26,33 @@ const FUNCTION_BOUNDARY_KINDS = nodeKinds(
   'JS_CONSTRUCTOR_CLASS_MEMBER',
 );
 
+const COMPUTED_NAME_MEMBER_KINDS = nodeKinds(
+  'JS_METHOD_OBJECT_MEMBER',
+  'JS_GETTER_OBJECT_MEMBER',
+  'JS_SETTER_OBJECT_MEMBER',
+  'JS_METHOD_CLASS_MEMBER',
+  'JS_GETTER_CLASS_MEMBER',
+  'JS_SETTER_CLASS_MEMBER',
+);
+
 function isInsideFunction(node: AnyJsAstNode): boolean {
-  for (const ancestor of node.ancestors()) {
+  let prev: AnyJsAstNode = node;
+  let ancestor = node.parent;
+  while (ancestor) {
+    if (
+      prev.kind === 'JS_COMPUTED_MEMBER_NAME' &&
+      COMPUTED_NAME_MEMBER_KINDS.has(ancestor)
+    ) {
+      // Computed property keys execute in the enclosing scope, not inside the method body
+      prev = ancestor;
+      ancestor = ancestor.parent;
+      continue;
+    }
     if (FUNCTION_BOUNDARY_KINDS.has(ancestor)) {
       return true;
     }
+    prev = ancestor;
+    ancestor = ancestor.parent;
   }
   return false;
 }

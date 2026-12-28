@@ -23,11 +23,30 @@ const NON_TOP_LEVEL_BOUNDARIES = nodeKinds(
   'JS_CLASS_MEMBER_LIST',
 );
 
+const COMPUTED_NAME_OBJECT_MEMBER_KINDS = nodeKinds(
+  'JS_METHOD_OBJECT_MEMBER',
+  'JS_GETTER_OBJECT_MEMBER',
+  'JS_SETTER_OBJECT_MEMBER',
+);
+
 function isAtTopLevel(node: AnyJsAstNode): boolean {
-  for (const ancestor of node.ancestors()) {
+  let prev: AnyJsAstNode = node;
+  let ancestor = node.parent;
+  while (ancestor) {
+    if (
+      prev.kind === 'JS_COMPUTED_MEMBER_NAME' &&
+      COMPUTED_NAME_OBJECT_MEMBER_KINDS.has(ancestor)
+    ) {
+      // Computed object method/getter/setter keys execute in the enclosing scope
+      prev = ancestor;
+      ancestor = ancestor.parent;
+      continue;
+    }
     if (NON_TOP_LEVEL_BOUNDARIES.has(ancestor)) {
       return false;
     }
+    prev = ancestor;
+    ancestor = ancestor.parent;
   }
   return true;
 }

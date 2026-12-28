@@ -1,5 +1,6 @@
 import type {
   AnyJsAstNode,
+  Binding,
   JsArrowFunctionExpression,
   JsCallExpression,
   JsFunctionDeclaration,
@@ -10,6 +11,7 @@ import type {
   SemanticModel,
 } from '@biomejs/runtime/plugin';
 import {
+  PROTECTION_CHAINABLE_METHOD_SET,
   PROTECTION_COLLIDING_SHARING_METHOD_SET,
   SIMPLE_TRIGGER_RESTRICTED_METHOD_MAP,
   SIMPLE_TRIGGER_RESTRICTED_SERVICE_SET,
@@ -17,7 +19,12 @@ import {
   SIMPLE_TRIGGER_SET,
   SIMPLE_TRIGGER_SHARING_METHOD_SET,
 } from '../spec.js';
-import { isValueShadowed, unwrapParenthesized } from './helpers.js';
+import {
+  getMemberPropertyName,
+  isValueShadowed,
+  skipParenthesizedParents,
+  unwrapParenthesized,
+} from './helpers.js';
 
 export type BiomeFunctionNode =
   | JsFunctionDeclaration
@@ -34,6 +41,18 @@ export function walkBiomeAst(
   for (const child of node.children()) {
     walkBiomeAst(child, visitor);
   }
+}
+
+/**
+ * Walks both default parameter expressions and the function body, since
+ * default parameter initializers execute when the function is invoked.
+ */
+export function walkBiomeFunctionExecutableParts(
+  fnNode: BiomeFunctionNode,
+  visitor: (current: AnyJsAstNode) => boolean | undefined,
+): void {
+  walkBiomeAst(fnNode.parameters, visitor);
+  walkBiomeAst(fnNode.body, visitor);
 }
 
 function registerTopLevelItem(
@@ -129,7 +148,7 @@ export function collectBiomeHelperCalls(
   model: SemanticModel,
 ): Array<{ name: string; callNode: JsCallExpression }> {
   const calls: Array<{ name: string; callNode: JsCallExpression }> = [];
-  walkBiomeAst(fnNode.body, (node) => {
+  walkBiomeFunctionExecutableParts(fnNode, (node) => {
     if (node.kind !== 'JS_CALL_EXPRESSION') return;
     const callee = unwrapParenthesized(node.callee);
     if (callee?.kind !== 'JS_IDENTIFIER_EXPRESSION') return;
@@ -154,170 +173,159 @@ export function collectBiomeHelperCalls(
   return calls;
 }
 
-function isDirectProtectionCall(node: AnyJsAstNode | undefined): boolean {
-  const unwrapped = unwrapParenthesized(node);
-  if (!unwrapped) return false;
-  if (unwrapped.kind === 'JS_CALL_EXPRESSION') {
-    const callee = unwrapParenthesized(unwrapped.callee);
-    if (callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION') {
-      const memberName =
-        callee.member?.kind === 'JS_NAME'
-          ? callee.member.valueToken
-          : undefined;
-      if (memberName === 'protect' || memberName === 'getProtections') {
+const MAX_PROTECTION_BINDING_DEPTH = 4;
+
+function isProtectionCallbackFn(
+  fnNode: AnyJsAstNode,
+  model: SemanticModel,
+  depth: number,
+): boolean {
+  const argList = skipParenthesizedParents(fnNode);
+  if (argList?.kind !== 'JS_CALL_ARGUMENT_LIST') return false;
+  const callArgs = argList.parent;
+  if (callArgs?.kind !== 'JS_CALL_ARGUMENTS') return false;
+  const callExpr = callArgs.parent;
+  if (callExpr?.kind !== 'JS_CALL_EXPRESSION') return false;
+  const callee = unwrapParenthesized(callExpr.callee);
+  if (
+    callee?.kind !== 'JS_STATIC_MEMBER_EXPRESSION' &&
+    callee?.kind !== 'JS_COMPUTED_MEMBER_EXPRESSION'
+  ) {
+    return false;
+  }
+  return isProtectionDerivedExpr(callee.object, model, depth);
+}
+
+function isProtectionDerivedBinding(
+  binding: Binding,
+  model: SemanticModel,
+  depth: number,
+): boolean {
+  if (depth > MAX_PROTECTION_BINDING_DEPTH) return false;
+
+  // 1. Check the declaration site (const p = ..., const [p] = ..., for (const p of ...), callback param)
+  let current: AnyJsAstNode | undefined = binding.syntax();
+  while (current?.parent) {
+    const parent: AnyJsAstNode = current.parent;
+    if (
+      parent.kind === 'JS_ARRAY_BINDING_PATTERN_ELEMENT' ||
+      parent.kind === 'JS_ARRAY_BINDING_PATTERN_ELEMENT_LIST' ||
+      parent.kind === 'JS_ARRAY_BINDING_PATTERN'
+    ) {
+      current = parent;
+      continue;
+    }
+
+    if (parent.kind === 'JS_VARIABLE_DECLARATOR') {
+      const grand = parent.parent;
+      if (
+        grand?.kind === 'JS_FOR_VARIABLE_DECLARATION' &&
+        grand.parent?.kind === 'JS_FOR_OF_STATEMENT'
+      ) {
+        if (isProtectionDerivedExpr(grand.parent.expression, model, depth)) {
+          return true;
+        }
+      } else if (
+        isProtectionDerivedExpr(parent.initializer?.expression, model, depth)
+      ) {
         return true;
       }
-      return isDirectProtectionCall(callee.object);
+      break;
+    }
+
+    if (parent.kind === 'JS_ARROW_FUNCTION_EXPRESSION') {
+      if (isProtectionCallbackFn(parent, model, depth)) {
+        return true;
+      }
+      break;
+    }
+
+    if (parent.kind === 'JS_FORMAL_PARAMETER') {
+      const paramList = parent.parent;
+      const params = paramList?.parent;
+      const fnExpr = params?.parent;
+      if (
+        (fnExpr?.kind === 'JS_ARROW_FUNCTION_EXPRESSION' ||
+          fnExpr?.kind === 'JS_FUNCTION_EXPRESSION') &&
+        isProtectionCallbackFn(fnExpr, model, depth)
+      ) {
+        return true;
+      }
+      break;
+    }
+
+    break;
+  }
+
+  // 2. Check write sites (e.g. `let p; p = sheet.protect();` or `for (p of sheet.getProtections(...))`)
+  for (const write of binding.allWrites()) {
+    let target: AnyJsAstNode | undefined = write.syntax();
+    while (target?.parent) {
+      const parent: AnyJsAstNode = target.parent;
+      if (
+        parent.kind === 'JS_ARRAY_ASSIGNMENT_PATTERN_ELEMENT' ||
+        parent.kind === 'JS_ARRAY_ASSIGNMENT_PATTERN_ELEMENT_LIST' ||
+        parent.kind === 'JS_ARRAY_ASSIGNMENT_PATTERN'
+      ) {
+        target = parent;
+        continue;
+      }
+      if (parent.kind === 'JS_ASSIGNMENT_EXPRESSION') {
+        if (isProtectionDerivedExpr(parent.right, model, depth)) {
+          return true;
+        }
+        break;
+      }
+      if (parent.kind === 'JS_FOR_OF_STATEMENT') {
+        if (isProtectionDerivedExpr(parent.expression, model, depth)) {
+          return true;
+        }
+        break;
+      }
+      break;
     }
   }
-  if (
-    unwrapped.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
-    unwrapped.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
-  ) {
-    return isDirectProtectionCall(unwrapped.object);
-  }
+
   return false;
 }
 
-function collectProtectionDerivedIdentifiers(
-  fnNode: BiomeFunctionNode,
-): Set<string> {
-  const derived = new Set<string>();
-  const body = fnNode.body;
-  if (!body) return derived;
-
-  const isFromProtection = (expr: AnyJsAstNode | undefined): boolean => {
-    const unwrapped = unwrapParenthesized(expr);
-    if (!unwrapped) return false;
-    if (isDirectProtectionCall(unwrapped)) return true;
-    if (
-      unwrapped.kind === 'JS_IDENTIFIER_EXPRESSION' &&
-      unwrapped.name?.valueToken
-    ) {
-      return derived.has(unwrapped.name.valueToken);
-    }
-    if (
-      unwrapped.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
-      unwrapped.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
-    ) {
-      return isFromProtection(unwrapped.object);
-    }
-    if (unwrapped.kind === 'JS_CALL_EXPRESSION') {
-      const callee = unwrapParenthesized(unwrapped.callee);
-      if (
-        callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
-        callee?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
-      ) {
-        return isFromProtection(callee.object);
-      }
-    }
-    return false;
-  };
-
-  const addPatternIds = (pattern: AnyJsAstNode | undefined): void => {
-    if (!pattern) return;
-    if (pattern.kind === 'JS_IDENTIFIER_BINDING' && pattern.nameToken) {
-      derived.add(pattern.nameToken);
-      return;
-    }
-    if (pattern.kind === 'JS_IDENTIFIER_ASSIGNMENT' && pattern.nameToken) {
-      derived.add(pattern.nameToken);
-      return;
-    }
-    if (pattern.kind === 'JS_ARRAY_BINDING_PATTERN') {
-      for (const el of pattern.elements) {
-        if (el.kind === 'JS_ARRAY_BINDING_PATTERN_ELEMENT') {
-          addPatternIds(el.pattern);
-        }
-      }
-    }
-  };
-
-  for (let pass = 0; pass < 2; pass++) {
-    walkBiomeAst(body, (node) => {
-      if (node.kind === 'JS_VARIABLE_DECLARATOR') {
-        if (isFromProtection(node.initializer?.expression)) {
-          addPatternIds(node.id);
-        }
-        return;
-      }
-      if (node.kind === 'JS_ASSIGNMENT_EXPRESSION') {
-        if (isFromProtection(node.right)) {
-          addPatternIds(node.left);
-        }
-        return;
-      }
-      if (node.kind === 'JS_FOR_OF_STATEMENT') {
-        if (isFromProtection(node.expression)) {
-          const init = node.initializer;
-          if (init?.kind === 'JS_FOR_VARIABLE_DECLARATION') {
-            addPatternIds(init.declarator?.id);
-          } else {
-            addPatternIds(init);
-          }
-        }
-        return;
-      }
-      if (node.kind === 'JS_CALL_EXPRESSION') {
-        const callee = unwrapParenthesized(node.callee);
-        if (
-          callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION' &&
-          isFromProtection(callee.object)
-        ) {
-          const firstArg = unwrapParenthesized(node.arguments?.args[0]);
-          if (firstArg?.kind === 'JS_ARROW_FUNCTION_EXPRESSION') {
-            const params = firstArg.parameters;
-            if (params?.kind === 'JS_IDENTIFIER_BINDING') {
-              addPatternIds(params);
-            } else if (params?.kind === 'JS_PARAMETERS') {
-              const firstParam = params.items[0];
-              if (firstParam?.kind === 'JS_FORMAL_PARAMETER') {
-                addPatternIds(firstParam.binding);
-              }
-            }
-          } else if (firstArg?.kind === 'JS_FUNCTION_EXPRESSION') {
-            const firstParam = firstArg.parameters?.items[0];
-            if (firstParam?.kind === 'JS_FORMAL_PARAMETER') {
-              addPatternIds(firstParam.binding);
-            }
-          }
-        }
-      }
-    });
-  }
-
-  return derived;
-}
-
-function isReceiverProtectionDerived(
-  receiver: AnyJsAstNode | undefined,
-  protectionIds: ReadonlySet<string>,
+function isProtectionDerivedExpr(
+  expr: AnyJsAstNode | undefined,
+  model: SemanticModel,
+  depth = 0,
 ): boolean {
-  const unwrapped = unwrapParenthesized(receiver);
+  if (depth > MAX_PROTECTION_BINDING_DEPTH) return false;
+  const unwrapped = unwrapParenthesized(expr);
   if (!unwrapped) return false;
-  if (isDirectProtectionCall(unwrapped)) return true;
-  if (
-    unwrapped.kind === 'JS_IDENTIFIER_EXPRESSION' &&
-    unwrapped.name?.valueToken &&
-    protectionIds.has(unwrapped.name.valueToken)
-  ) {
-    return true;
-  }
-  if (
-    unwrapped.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
-    unwrapped.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
-  ) {
-    return isReceiverProtectionDerived(unwrapped.object, protectionIds);
-  }
+
   if (unwrapped.kind === 'JS_CALL_EXPRESSION') {
     const callee = unwrapParenthesized(unwrapped.callee);
-    if (
-      callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
-      callee?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
-    ) {
-      return isReceiverProtectionDerived(callee.object, protectionIds);
+    const methodName = getMemberPropertyName(callee);
+    if (methodName === 'protect' || methodName === 'getProtections') {
+      return true;
     }
+    if (
+      (callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
+        callee?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION') &&
+      methodName !== null &&
+      PROTECTION_CHAINABLE_METHOD_SET.has(methodName)
+    ) {
+      return isProtectionDerivedExpr(callee.object, model, depth);
+    }
+    return false;
   }
+
+  if (unwrapped.kind === 'JS_COMPUTED_MEMBER_EXPRESSION') {
+    // Only preserve Protection derivation for array element indexing (e.g. `protections[0]`)
+    return isProtectionDerivedExpr(unwrapped.object, model, depth);
+  }
+
+  if (unwrapped.kind === 'JS_IDENTIFIER_EXPRESSION' && unwrapped.name) {
+    const binding = model.binding(unwrapped.name);
+    if (!binding) return false;
+    return isProtectionDerivedBinding(binding, model, depth + 1);
+  }
+
   return false;
 }
 
@@ -329,7 +337,6 @@ export interface BiomeRestrictedViolation {
 
 function classifyBiomeRestrictedCall(
   callNode: JsCallExpression,
-  protectionIds: ReadonlySet<string>,
   model: SemanticModel,
 ): BiomeRestrictedViolation | null {
   const callee = unwrapParenthesized(callNode.callee);
@@ -375,7 +382,7 @@ function classifyBiomeRestrictedCall(
   if (SIMPLE_TRIGGER_SHARING_METHOD_SET.has(method)) {
     if (
       PROTECTION_COLLIDING_SHARING_METHOD_SET.has(method) &&
-      isReceiverProtectionDerived(obj, protectionIds)
+      isProtectionDerivedExpr(obj, model)
     ) {
       return null;
     }
@@ -392,13 +399,12 @@ function classifyBiomeRestrictedCall(
 
 function hasRestrictedCallInReceiverChain(
   receiver: AnyJsAstNode | undefined,
-  protectionIds: ReadonlySet<string>,
   model: SemanticModel,
 ): boolean {
   let current = unwrapParenthesized(receiver);
   while (current) {
     if (current.kind === 'JS_CALL_EXPRESSION') {
-      if (classifyBiomeRestrictedCall(current, protectionIds, model) !== null) {
+      if (classifyBiomeRestrictedCall(current, model) !== null) {
         return true;
       }
       const callee = unwrapParenthesized(current.callee);
@@ -427,18 +433,17 @@ export function findDirectBiomeRestrictedViolations(
   fnNode: BiomeFunctionNode,
   model: SemanticModel,
 ): BiomeRestrictedViolation[] {
-  const protectionIds = collectProtectionDerivedIdentifiers(fnNode);
   const violations: BiomeRestrictedViolation[] = [];
 
-  walkBiomeAst(fnNode.body, (node) => {
+  walkBiomeFunctionExecutableParts(fnNode, (node) => {
     if (node.kind !== 'JS_CALL_EXPRESSION') return;
-    const violation = classifyBiomeRestrictedCall(node, protectionIds, model);
+    const violation = classifyBiomeRestrictedCall(node, model);
     if (!violation) return;
 
     const callee = unwrapParenthesized(node.callee);
     if (
       callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION' &&
-      hasRestrictedCallInReceiverChain(callee.object, protectionIds, model)
+      hasRestrictedCallInReceiverChain(callee.object, model)
     ) {
       return;
     }
