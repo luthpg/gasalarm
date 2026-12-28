@@ -4,7 +4,11 @@ import {
   defineRule,
   registerDiagnostic,
 } from '@biomejs/runtime/plugin';
-import { getStringLiteralText, isNodeBuiltinSpecifier } from '../helpers.js';
+import {
+  getStringLiteralText,
+  isNodeBuiltinSpecifier,
+  unwrapParenthesized,
+} from '../helpers.js';
 
 function reportIfNodeBuiltin(
   sourceNode: AnyJsAstNode | undefined,
@@ -101,7 +105,7 @@ export const noNodeBuiltins = defineRule({
     }
 
     if (node.kind === 'JS_CALL_EXPRESSION') {
-      const callee = node.callee;
+      const callee = unwrapParenthesized(node.callee);
       if (
         callee?.kind !== 'JS_IDENTIFIER_EXPRESSION' ||
         callee.name?.valueToken !== 'require'

@@ -550,6 +550,115 @@ export function buildUrl(u: URL) {
     ]);
   });
 
+  it('handles parenthesized expressions, escaped module specifiers, and method/accessor loop boundaries across Oxlint, ESLint, and Biome JS', () => {
+    const regressionFile = join(tempDir, 'biome-review-regressions.ts');
+    writeFileSync(
+      regressionFile,
+      `import '\\u0066s';
+export function parenAndEscapeCases(items: number[], range: { getValue(): unknown }) {
+  items.map((x => range.getValue()));
+  (items.map)(x => range.getValue());
+  ((items.map))((x => range.getValue()));
+  for (const x of items) { (range.getValue)(); }
+  (globalThis).fetch('https://example.com');
+  ((globalThis)).fetch('https://example.com');
+  const safeType = typeof ((globalThis).fetch);
+  const r1 = require(('fs'));
+  const r2 = ((require))((('fs')));
+  const r3 = import(('fs'));
+  const e1 = require('\\x66s');
+  const e2 = import('node:\\u{66}s');
+  return [items, safeType, r1, r2, r3, e1, e2];
+}
+export function shadowedParenGlobal(globalThis: { fetch: (u: string) => void }) {
+  (globalThis).fetch('https://example.com');
+}
+export const onEdit = (async () => {});
+export const onOpen = ((async function () {}));
+export function methodBoundaries(xs: number[], range: { getValue(): unknown }) {
+  for (const x of xs) {
+    const obj = {
+      run(a = range.getValue()) { return [a, range.getValue()]; },
+      get v() { return range.getValue(); },
+      set v(_x: unknown) { range.getValue(); },
+      [String(range.getValue())]() { return x; },
+    };
+    class Box {
+      constructor(a = range.getValue()) { void a; range.getValue(); }
+      run() { return range.getValue(); }
+      get v() { return range.getValue(); }
+      set v(_x: unknown) { range.getValue(); }
+      [String(range.getValue())]() { return x; }
+    }
+    return [obj, Box];
+  }
+  return null;
+}
+`,
+      'utf8',
+    );
+    // Lines:
+    // 1: import '\u0066s'
+    // 3: items.map((x => range.getValue()))
+    // 4: (items.map)(x => range.getValue())
+    // 5: ((items.map))((x => range.getValue()))
+    // 6: for (...) { (range.getValue)(); }
+    // 7: (globalThis).fetch(...)
+    // 8: ((globalThis)).fetch(...)
+    // 10: require(('fs'))
+    // 11: ((require))((('fs')))
+    // 12: import(('fs'))
+    // 13: require('\x66s')
+    // 14: import('node:\u{66}s')
+    // 20: export const onEdit = (async () => {})
+    // 21: export const onOpen = ((async function () {}))
+    // 28: [String(range.getValue())]() on object literal
+    // 35: [String(range.getValue())]() on class
+    const expectedLines = [
+      1, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 28, 35,
+    ];
+    expect(getOxlintLines(oxlintConfigPath, regressionFile)).toEqual(
+      expectedLines,
+    );
+    expect(getEslintLines(eslintConfigPath, regressionFile)).toEqual(
+      expectedLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, regressionFile)).toEqual(
+      expectedLines,
+    );
+
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        '--max-diagnostics=100',
+        regressionFile,
+      ],
+      ROOT,
+    );
+    const jsonStart = biomeRes.stdout.indexOf('{');
+    const parsed = JSON.parse(biomeRes.stdout.slice(jsonStart)) as {
+      diagnostics: Array<{ code?: { value?: string }; message: string }>;
+    };
+    const messages = parsed.diagnostics
+      .filter((d) => d.code?.value === 'plugin')
+      .map((d) => d.message);
+    expect(messages).toContain(
+      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    expect(messages).toContain(
+      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    for (const msg of messages) {
+      expect(msg).not.toContain('\\u{66}');
+      expect(msg).not.toContain('\\u0066');
+      expect(msg).not.toContain('\\x66');
+    }
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
     it('Oxlint overrides allow browser APIs in src/client and catch GAS violations in src/server', () => {
       const okRes = runCommand(

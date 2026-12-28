@@ -13,7 +13,7 @@
 
 ## 3. Biome JS プラグイン実装パターン
 
-- 各ルールは `src/biome/rules/<kebab-name>.ts` に 1 ファイル 1 ルールで配置し、`@biomejs/runtime/plugin` の `definePlugin` を **named export**（`export const <camelName> = definePlugin(...)`）する。
+- 各ルールは `src/biome/rules/<kebab-name>.ts` に 1 ファイル 1 ルールで配置し、`@biomejs/runtime/plugin` の `defineRule` を **named export**（`export const <camelName> = defineRule(...)`）する。
 - `tsdown.config.ts` が `src/biome/rules/*.ts` を 1 ルール = 1 単一ファイル ESM（`dist/biome/js/<kebab-name>.js`）としてバンドルし、`src/spec.ts` や `src/biome/helpers.ts` を内包したうえで `@biomejs/runtime/plugin` のみを `deps.neverBundle` で外部参照のまま残す（Biome `boa` ランタイムはローカル相対 import 解決に依存しない単一ファイル構成とする）。
 - `registerDiagnostic(element, severity, message)` の severity は Biome ランタイム規約の `'error' | 'warning' | 'information' | 'hint'` を使用する（`'warn'` / `'info'` ではない）。
 - スコープシャドウイング判定には `semantic: true` を有効にし、`src/biome/helpers.ts` の `isValueShadowed(semantic, node)` で `type` / `interface` / `importType` / `generic` 宣言を除外して値バインディングのみを判定する。

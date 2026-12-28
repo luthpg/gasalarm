@@ -1,5 +1,6 @@
 import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
 import { GAS_TRIGGER_SET } from '../../spec.js';
+import { unwrapParenthesized } from '../helpers.js';
 
 export const noAsyncTrigger = defineRule({
   query: ast(
@@ -30,7 +31,7 @@ export const noAsyncTrigger = defineRule({
       if (id?.kind !== 'JS_IDENTIFIER_BINDING' || !id.nameToken) return;
       if (!GAS_TRIGGER_SET.has(id.nameToken)) return;
 
-      const init = node.initializer?.expression;
+      const init = unwrapParenthesized(node.initializer?.expression);
       if (
         (init?.kind === 'JS_ARROW_FUNCTION_EXPRESSION' ||
           init?.kind === 'JS_FUNCTION_EXPRESSION') &&

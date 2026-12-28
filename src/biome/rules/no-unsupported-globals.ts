@@ -1,6 +1,10 @@
 import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
 import { UNSUPPORTED_GLOBAL_MAP } from '../../spec.js';
-import { isDirectTypeofOperand, isValueShadowed } from '../helpers.js';
+import {
+  isDirectTypeofOperand,
+  isValueShadowed,
+  unwrapParenthesized,
+} from '../helpers.js';
 
 export const noUnsupportedGlobals = defineRule({
   query: ast(
@@ -65,7 +69,7 @@ export const noUnsupportedGlobals = defineRule({
     if (node.kind === 'JS_STATIC_MEMBER_EXPRESSION') {
       if (isDirectTypeofOperand(node)) return;
 
-      const obj = node.object;
+      const obj = unwrapParenthesized(node.object);
       if (obj?.kind !== 'JS_IDENTIFIER_EXPRESSION') return;
       const objRef = obj.name;
       const objName = objRef?.valueToken;

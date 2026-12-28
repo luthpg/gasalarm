@@ -28,33 +28,180 @@ export function isValueShadowed(
 }
 
 /**
+ * Recursively unwraps enclosing `JS_PARENTHESIZED_EXPRESSION` nodes downward.
+ */
+export function unwrapParenthesized(
+  node: AnyJsAstNode | undefined,
+): AnyJsAstNode | undefined {
+  let current = node;
+  while (current?.kind === 'JS_PARENTHESIZED_EXPRESSION') {
+    current = current.expression;
+  }
+  return current;
+}
+
+/**
+ * Walks upward from `node.parent`, skipping `JS_PARENTHESIZED_EXPRESSION` wrappers.
+ */
+export function skipParenthesizedParents(
+  node: AnyJsAstNode,
+): AnyJsAstNode | undefined {
+  let parent = node.parent;
+  while (parent?.kind === 'JS_PARENTHESIZED_EXPRESSION') {
+    parent = parent.parent;
+  }
+  return parent;
+}
+
+/**
  * Returns true if `node` (ignoring enclosing parenthesized expressions) is the
  * direct operand of a `typeof` unary expression (e.g. `typeof fetch` or
  * `typeof (globalThis.fetch)`).
  */
 export function isDirectTypeofOperand(node: AnyJsAstNode): boolean {
-  let parent = node.parent;
-  while (parent?.kind === 'JS_PARENTHESIZED_EXPRESSION') {
-    parent = parent.parent;
-  }
+  const parent = skipParenthesizedParents(node);
   return (
     parent?.kind === 'JS_UNARY_EXPRESSION' && parent.operatorToken === 'typeof'
   );
 }
 
+const SINGLE_CHAR_ESCAPES: Readonly<Record<string, string>> = {
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  b: '\b',
+  f: '\f',
+  v: '\v',
+  '\\': '\\',
+  "'": "'",
+  '"': '"',
+};
+
+function isHexDigit(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x46) ||
+    (code >= 0x61 && code <= 0x66)
+  );
+}
+
+function parseHexRange(inner: string, start: number, end: number): number {
+  if (end <= start) return -1;
+  for (let i = start; i < end; i++) {
+    if (!isHexDigit(inner.charCodeAt(i))) {
+      return -1;
+    }
+  }
+  return Number.parseInt(inner.slice(start, end), 16);
+}
+
 /**
- * Extracts the unquoted string content from a JS string literal or module source node.
+ * Safely decodes ECMAScript escape sequences inside a single/double-quoted
+ * string literal without evaluating code. Returns `null` on malformed escapes.
+ */
+function decodeJsStringLiteral(inner: string): string | null {
+  if (!inner.includes('\\')) {
+    return inner;
+  }
+
+  let result = '';
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch !== '\\') {
+      result += ch;
+      continue;
+    }
+    i += 1;
+    if (i >= inner.length) {
+      return null;
+    }
+    const next = inner[i];
+
+    // LineContinuation: \ + LineTerminator
+    if (next === '\r') {
+      if (inner[i + 1] === '\n') {
+        i += 1;
+      }
+      continue;
+    }
+    if (next === '\n' || next === '\u2028' || next === '\u2029') {
+      continue;
+    }
+
+    const mapped = SINGLE_CHAR_ESCAPES[next];
+    if (mapped !== undefined) {
+      result += mapped;
+      continue;
+    }
+
+    if (next === '0') {
+      const afterZero = inner[i + 1];
+      if (afterZero !== undefined && afterZero >= '0' && afterZero <= '9') {
+        return null;
+      }
+      result += '\0';
+      continue;
+    }
+
+    if (next === 'x') {
+      const value = parseHexRange(inner, i + 1, i + 3);
+      if (value < 0 || i + 3 > inner.length) {
+        return null;
+      }
+      result += String.fromCharCode(value);
+      i += 2;
+      continue;
+    }
+
+    if (next === 'u') {
+      if (inner[i + 1] === '{') {
+        const closeIdx = inner.indexOf('}', i + 2);
+        if (closeIdx === -1) {
+          return null;
+        }
+        const value = parseHexRange(inner, i + 2, closeIdx);
+        if (value < 0 || value > 0x10ffff) {
+          return null;
+        }
+        result += String.fromCodePoint(value);
+        i = closeIdx;
+        continue;
+      }
+      const value = parseHexRange(inner, i + 1, i + 5);
+      if (value < 0 || i + 5 > inner.length) {
+        return null;
+      }
+      result += String.fromCharCode(value);
+      i += 4;
+      continue;
+    }
+
+    if (next >= '1' && next <= '9') {
+      return null;
+    }
+
+    // NonEscapeCharacter
+    result += next;
+  }
+
+  return result;
+}
+
+/**
+ * Extracts and decodes the string content from a JS string literal or module
+ * source node (ignoring enclosing parenthesized expressions).
  */
 export function getStringLiteralText(
   node: AnyJsAstNode | undefined,
 ): string | null {
-  if (!node) return null;
+  const unwrapped = unwrapParenthesized(node);
+  if (!unwrapped) return null;
   let raw: string | undefined;
   if (
-    node.kind === 'JS_STRING_LITERAL_EXPRESSION' ||
-    node.kind === 'JS_MODULE_SOURCE'
+    unwrapped.kind === 'JS_STRING_LITERAL_EXPRESSION' ||
+    unwrapped.kind === 'JS_MODULE_SOURCE'
   ) {
-    raw = node.valueToken;
+    raw = unwrapped.valueToken;
   } else {
     return null;
   }
@@ -62,7 +209,7 @@ export function getStringLiteralText(
   const first = raw[0];
   const last = raw[raw.length - 1];
   if ((first === "'" && last === "'") || (first === '"' && last === '"')) {
-    return raw.slice(1, -1);
+    return decodeJsStringLiteral(raw.slice(1, -1));
   }
   return null;
 }
