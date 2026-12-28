@@ -2,10 +2,22 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   ARRAY_ITERATION_METHODS,
+  BIOME_INFO_RULE_NAMES,
+  CONTAINER_BOUND_APIS,
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
+  PROTECTION_CHAINABLE_METHODS,
+  PROTECTION_COLLIDING_SHARING_METHOD_SET,
+  RECOMMENDED_RULE_NAMES,
   RULE_NAMES,
+  SIMPLE_TRIGGER_NAMES,
+  SIMPLE_TRIGGER_RESTRICTED_METHODS,
+  SIMPLE_TRIGGER_RESTRICTED_SERVICES,
+  SIMPLE_TRIGGER_RESTRICTED_UI_METHODS,
+  SIMPLE_TRIGGER_SHARING_METHODS,
+  SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS,
+  TOP_LEVEL_SENSITIVE_SERVICES,
   UNSUPPORTED_GLOBALS,
 } from '../src/spec.js';
 
@@ -176,7 +188,9 @@ writeRule('no-private-fields', privateFieldsGrit);
 const staticClassFieldsGrit = `
 language js(typescript);
 
-JsPropertyClassMember(modifiers = contains JsStaticModifier()) as $node where {
+JsPropertyClassMember(modifiers = contains JsStaticModifier(), name = $name) as $node where {
+  not $name <: JsPrivateClassMemberName(),
+  not $node <: JsPropertyClassMember(modifiers = contains JsAccessorModifier()),
   register_diagnostic(
     span = $node,
     message = "Static class field declaration is unsupported in Google Apps Script V8 runtime. Assign static properties after the class definition instead.",
@@ -257,9 +271,370 @@ ${arrayLoopPatterns}
 `;
 writeRule('no-api-in-loop', apiInLoopGrit);
 
+// Shared function boundary node list for GritQL top-level checks
+// Uses JsFunctionBody / JsParameters / arrow body rather than full method member nodes
+// so computed method/getter/setter names (`{ [expr]() {} }`) evaluate in the enclosing scope.
+const functionBoundariesGrit = `or {
+      JsFunctionBody(),
+      JsParameters(),
+      JsArrowFunctionExpression(body = $b) where {
+        or { $node <: $b, $node <: within $b }
+      }
+    }`;
+
+// Comment-tolerant whitespace separator for GritQL keyword token boundaries (linear-time, disjoint branches)
+const gritWsOrComment = '(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n]*\\n)+';
+
+// Escape-safe RegExp 'v' flag matcher for string literals and untagged no-substitution templates
+const regexpVFlagMatcher = `or {
+      and {
+        $flags <: JsStringLiteralExpression(),
+        or {
+          $flags <: r"^\\"(?:[^\\"\\\\]|\\\\[\\s\\S])*(?:v|\\\\x76|\\\\u0076|\\\\u\\{0*76\\}|\\\\166)(?:[^\\"\\\\]|\\\\[\\s\\S])*\\"$",
+          $flags <: r"^'(?:[^'\\\\]|\\\\[\\s\\S])*(?:v|\\\\x76|\\\\u0076|\\\\u\\{0*76\\}|\\\\166)(?:[^'\\\\]|\\\\[\\s\\S])*'$"
+        }
+      },
+      and {
+        $flags <: JsTemplateExpression(tag = .),
+        not $flags <: JsTemplateExpression(elements = contains JsTemplateElement()),
+        $flags <: r"^\`(?:[^\`\\\\]|\\\\[\\s\\S])*(?:v|\\\\x76|\\\\u0076|\\\\u\\{0*76\\})(?:[^\`\\\\]|\\\\[\\s\\S])*\`$"
+      }
+    }`;
+
+// 7. no-unsupported-syntax
+const unsupportedSyntaxGrit = `
+language js(typescript);
+
+or {
+  JsAwaitExpression() as $node where {
+    not $node <: within ${functionBoundariesGrit},
+    register_diagnostic(
+      span = $node,
+      message = "Top-level 'await' is unsupported in Google Apps Script V8 runtime. Run asynchronous logic synchronously or remove top-level await.",
+      severity = "error"
+    )
+  },
+  JsForOfStatement() as $node where {
+    $node <: r"^for${gritWsOrComment}await\\b[\\s\\S]*$",
+    not $node <: within ${functionBoundariesGrit},
+    register_diagnostic(
+      span = $node,
+      message = "Top-level 'for await...of' is unsupported in Google Apps Script V8 runtime. Use synchronous iteration instead.",
+      severity = "error"
+    )
+  },
+  \`import($src)\` as $node where {
+    not $src <: r"${builtinRegex}",
+    register_diagnostic(
+      span = $node,
+      message = "Dynamic 'import()' is unsupported in Google Apps Script V8 runtime. GAS V8 has no module loader.",
+      severity = "error"
+    )
+  },
+  JsImportMetaExpression() as $node where {
+    register_diagnostic(
+      span = $node,
+      message = "'import.meta' is unsupported in Google Apps Script V8 runtime. GAS V8 does not run as native ES modules.",
+      severity = "error"
+    )
+  },
+  JsStaticInitializationBlockClassMember() as $node where {
+    register_diagnostic(
+      span = $node,
+      message = "Class static initialization block ('static { ... }') is unsupported in Google Apps Script V8 runtime. Initialize static state after the class declaration.",
+      severity = "error"
+    )
+  },
+  JsPropertyClassMember(modifiers = contains JsAccessorModifier()) as $node where {
+    register_diagnostic(
+      span = $node,
+      message = "Auto-accessor class field ('accessor') is unsupported in Google Apps Script V8 runtime. Use explicit getter/setter methods instead.",
+      severity = "error"
+    )
+  },
+  JsVariableDeclaration() as $node where {
+    $node <: r"^(?:await${gritWsOrComment})?using\\b[\\s\\S]*$",
+    register_diagnostic(
+      span = $node,
+      message = "'using' / 'await using' explicit resource management is unsupported in Google Apps Script V8 runtime. Use try/finally instead.",
+      severity = "error"
+    )
+  },
+  JsForVariableDeclaration() as $node where {
+    $node <: r"^(?:await${gritWsOrComment})?using\\b[\\s\\S]*$",
+    register_diagnostic(
+      span = $node,
+      message = "'using' / 'await using' explicit resource management is unsupported in Google Apps Script V8 runtime. Use try/finally instead.",
+      severity = "error"
+    )
+  },
+  JsRegexLiteralExpression() as $node where {
+    $node <: r"^/[\\s\\S]*/[a-zA-Z]*v[a-zA-Z]*$",
+    register_diagnostic(
+      span = $node,
+      message = "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",
+      severity = "error"
+    )
+  },
+  \`new RegExp($pat, $flags)\` as $node where {
+    ${regexpVFlagMatcher},
+    register_diagnostic(
+      span = $node,
+      message = "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",
+      severity = "error"
+    )
+  },
+  \`RegExp($pat, $flags)\` as $node where {
+    ${regexpVFlagMatcher},
+    register_diagnostic(
+      span = $node,
+      message = "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",
+      severity = "error"
+    )
+  }
+}
+`;
+writeRule('no-unsupported-syntax', unsupportedSyntaxGrit);
+
+// 8. no-top-level-side-effects
+const topLevelSvcOr = TOP_LEVEL_SENSITIVE_SERVICES.map(
+  (name) => `\`${name}\``,
+).join(', ');
+const topLevelSideEffectsGrit = `
+language js(typescript);
+
+\`$svc.$method($args)\` as $node where {
+  $svc <: or { ${topLevelSvcOr} },
+  not $node <: within or {
+    JsFunctionBody(),
+    JsParameters(),
+    JsArrowFunctionExpression(body = $b) where {
+      or { $node <: $b, $node <: within $b }
+    },
+    JsClassDeclaration(),
+    JsClassExpression(),
+    JsClassExportDefaultDeclaration()
+  },
+  register_diagnostic(
+    span = $node,
+    message = "Avoid calling GAS service at the top level. Top-level service calls run on every trigger invocation (including simple triggers under AuthMode.LIMITED) and add startup latency. Move the call inside a function.",
+    severity = "warn"
+  )
+}
+`;
+writeRule('no-top-level-side-effects', topLevelSideEffectsGrit);
+
+// 9. no-simple-trigger-restricted-api (direct calls inside simple triggers; indirect helper tracking is handled by Biome JS plugin)
+const simpleTriggerOr = SIMPLE_TRIGGER_NAMES.map((name) => `\`${name}\``).join(
+  ', ',
+);
+const withinSimpleTriggerGrit = `within or {
+    \`function $tname($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } },
+    \`$tname = ($params) => $body\` where { $tname <: or { ${simpleTriggerOr} } },
+    \`$tname = $param => $body\` where { $tname <: or { ${simpleTriggerOr} } },
+    \`$tname = function($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } },
+    \`$tname = function $fnName($params) { $body }\` where { $tname <: or { ${simpleTriggerOr} } }
+  }`;
+
+const restrictedSvcOr = SIMPLE_TRIGGER_RESTRICTED_SERVICES.map(
+  (name) => `\`${name}\``,
+).join(', ');
+
+const restrictedMethodGroups = new Map<string, string[]>();
+for (const item of SIMPLE_TRIGGER_RESTRICTED_METHODS) {
+  const methods = restrictedMethodGroups.get(item.service) ?? [];
+  methods.push(item.method);
+  restrictedMethodGroups.set(item.service, methods);
+}
+const restrictedMethodBranches = Array.from(restrictedMethodGroups.entries())
+  .map(
+    ([service, methods]) =>
+      `    and { $obj <: \`${service}\`, $method <: or { ${methods.map((m) => `\`${m}\``).join(', ')} } }`,
+  )
+  .join(',\n');
+
+const restrictedCallPatternBranches = Array.from(
+  restrictedMethodGroups.entries(),
+)
+  .map(
+    ([service, methods]) =>
+      `    \`$svc.$m($a)\` where { and { $svc <: \`${service}\`, $m <: or { ${methods.map((m) => `\`${m}\``).join(', ')} } } }`,
+  )
+  .join(',\n');
+
+const restrictedUiOr = SIMPLE_TRIGGER_RESTRICTED_UI_METHODS.map(
+  (m) => `\`${m}\``,
+).join(', ');
+
+const nonCollidingSharingMethods = SIMPLE_TRIGGER_SHARING_METHODS.filter(
+  (m) => !PROTECTION_COLLIDING_SHARING_METHOD_SET.has(m),
+);
+const collidingSharingMethods = SIMPLE_TRIGGER_SHARING_METHODS.filter((m) =>
+  PROTECTION_COLLIDING_SHARING_METHOD_SET.has(m),
+);
+const nonCollidingSharingOr = nonCollidingSharingMethods
+  .map((m) => `\`${m}\``)
+  .join(', ');
+const collidingSharingOr = collidingSharingMethods
+  .map((m) => `\`${m}\``)
+  .join(', ');
+const protectionChainableOr = PROTECTION_CHAINABLE_METHODS.map(
+  (m) => `\`${m}\``,
+).join(', ');
+
+const simpleTriggerRestrictedApiGrit = `
+language js(typescript);
+
+pattern is_protection_receiver() {
+  or {
+    \`$r.protect($a)\`,
+    \`$r.getProtections($a)\`,
+    JsCallExpression(callee = JsStaticMemberExpression(object = is_protection_receiver(), member = or { ${protectionChainableOr} })),
+    JsComputedMemberExpression(object = is_protection_receiver())
+  }
+}
+
+pattern is_restricted_call() {
+  or {
+    \`$svc.$m($a)\` where { $svc <: or { ${restrictedSvcOr} } },
+${restrictedCallPatternBranches},
+    \`$r.$m($a)\` where { $m <: or { ${restrictedUiOr} } },
+    \`$r.$m($a)\` where { $m <: or { ${nonCollidingSharingOr} } },
+    \`$r.$m($a)\` where { and { $m <: or { ${collidingSharingOr} }, not $r <: is_protection_receiver() } }
+  }
+}
+
+pattern has_restricted_in_receiver() {
+  or {
+    is_restricted_call(),
+    JsCallExpression(callee = JsStaticMemberExpression(object = has_restricted_in_receiver())),
+    JsCallExpression(callee = JsComputedMemberExpression(object = has_restricted_in_receiver())),
+    JsStaticMemberExpression(object = has_restricted_in_receiver()),
+    JsComputedMemberExpression(object = has_restricted_in_receiver())
+  }
+}
+
+\`$obj.$method($args)\` as $node where {
+  $node <: ${withinSimpleTriggerGrit},
+  not $obj <: has_restricted_in_receiver(),
+  or {
+    $obj <: or { ${restrictedSvcOr} },
+${restrictedMethodBranches},
+    $method <: or { ${restrictedUiOr} },
+    $method <: or { ${nonCollidingSharingOr} },
+    and { $method <: or { ${collidingSharingOr} }, not $obj <: is_protection_receiver() }
+  },
+  register_diagnostic(
+    span = $node,
+    message = "This API cannot be used inside simple triggers (onOpen/onEdit/onSelectionChange run under AuthMode.LIMITED without full authorization). Use an installable trigger instead.",
+    severity = "error"
+  )
+}
+`;
+writeRule('no-simple-trigger-restricted-api', simpleTriggerRestrictedApiGrit);
+
+// 10. no-simple-trigger-user-identity (severity = "info"; indirect helper tracking is handled by Biome JS plugin)
+const unreliableSessionOr = SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS.map(
+  (m) => `\`${m}\``,
+).join(', ');
+const eventUserMsg =
+  "Event '.user' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.";
+const simpleTriggerUserIdentityGrit = `
+language js(typescript);
+
+or {
+  \`Session.$method($args)\` as $node where {
+    $method <: or { ${unreliableSessionOr} },
+    $node <: ${withinSimpleTriggerGrit},
+    register_diagnostic(
+      span = $node,
+      message = "'Session.getActiveUser()' / 'Session.getEffectiveUser()' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.",
+      severity = "info"
+    )
+  },
+  JsFunctionDeclaration(id = $tname, parameters = JsParameters(items = contains JsFormalParameter(binding = $param)), body = $body) where {
+    $tname <: or { ${simpleTriggerOr} },
+    $body <: contains \`$param.user\` as $node where {
+      register_diagnostic(
+        span = $node,
+        message = "${eventUserMsg}",
+        severity = "info"
+      )
+    }
+  },
+  JsVariableDeclarator(id = $tname, initializer = JsInitializerClause(expression = JsArrowFunctionExpression(parameters = JsParameters(items = contains JsFormalParameter(binding = $param)), body = $body))) where {
+    $tname <: or { ${simpleTriggerOr} },
+    $body <: contains \`$param.user\` as $node where {
+      register_diagnostic(
+        span = $node,
+        message = "${eventUserMsg}",
+        severity = "info"
+      )
+    }
+  },
+  JsVariableDeclarator(id = $tname, initializer = JsInitializerClause(expression = JsArrowFunctionExpression(parameters = JsIdentifierBinding() as $param, body = $body))) where {
+    $tname <: or { ${simpleTriggerOr} },
+    $body <: contains \`$param.user\` as $node where {
+      register_diagnostic(
+        span = $node,
+        message = "${eventUserMsg}",
+        severity = "info"
+      )
+    }
+  },
+  JsVariableDeclarator(id = $tname, initializer = JsInitializerClause(expression = JsFunctionExpression(parameters = JsParameters(items = contains JsFormalParameter(binding = $param)), body = $body))) where {
+    $tname <: or { ${simpleTriggerOr} },
+    $body <: contains \`$param.user\` as $node where {
+      register_diagnostic(
+        span = $node,
+        message = "${eventUserMsg}",
+        severity = "info"
+      )
+    }
+  }
+}
+`;
+writeRule('no-simple-trigger-user-identity', simpleTriggerUserIdentityGrit);
+
+// 11. no-container-bound-api
+const containerBoundGroups = new Map<string, string[]>();
+for (const item of CONTAINER_BOUND_APIS) {
+  const methods = containerBoundGroups.get(item.service) ?? [];
+  methods.push(item.method);
+  containerBoundGroups.set(item.service, methods);
+}
+const containerBoundBranches = Array.from(containerBoundGroups.entries())
+  .map(
+    ([service, methods]) =>
+      `    and { $svc <: \`${service}\`, $method <: or { ${methods.map((m) => `\`${m}\``).join(', ')} } }`,
+  )
+  .join(',\n');
+
+const containerBoundApiGrit = `
+language js(typescript);
+
+\`$svc.$method($args)\` as $node where {
+  or {
+${containerBoundBranches}
+  },
+  register_diagnostic(
+    span = $node,
+    message = "Container-bound GAS API is unavailable in standalone scripts. Use explicit openById()/openByUrl() or script/user storage instead.",
+    severity = "error"
+  )
+}
+`;
+writeRule('no-container-bound-api', containerBoundApiGrit);
+
+// Biome recommended preset rules (9 shared recommended rules + 1 Biome info rule; excludes opt-in no-container-bound-api)
+const biomeRecommendedRules = [
+  ...RECOMMENDED_RULE_NAMES,
+  ...BIOME_INFO_RULE_NAMES,
+];
+
 // Biome preset config (supports `extends: ["@ciderjs/gasalarm/biome"]` or `@ciderjs/gasalarm/configs/recommended`)
 const preset = {
-  plugins: RULE_NAMES.map((name) => ({
+  plugins: biomeRecommendedRules.map((name) => ({
     path: `./rules/${name}.grit`,
     resolutionKind: 'config',
   })),
@@ -285,8 +660,8 @@ const manifest = {
       })),
     ],
     presets: {
-      recommended: [...RULE_NAMES],
-      'recommended-grit': RULE_NAMES.map((name) => `${name}-grit`),
+      recommended: [...biomeRecommendedRules],
+      'recommended-grit': biomeRecommendedRules.map((name) => `${name}-grit`),
     },
   },
   configs: [

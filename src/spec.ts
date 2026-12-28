@@ -174,6 +174,51 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
     alternative: 'Use Date.now() instead.',
     usage: ['member'],
   },
+  {
+    name: 'document',
+    alternative:
+      'GAS V8 server runtime has no browser DOM document object. Use HtmlService for client UI.',
+    usage: ['member'],
+  },
+  {
+    name: 'localStorage',
+    alternative:
+      'Use PropertiesService.getUserProperties() or CacheService instead.',
+    usage: ['member'],
+  },
+  {
+    name: 'sessionStorage',
+    alternative:
+      'Use CacheService.getUserCache() or PropertiesService instead.',
+    usage: ['member'],
+  },
+  {
+    name: 'indexedDB',
+    alternative:
+      'GAS V8 server runtime has no IndexedDB. Use PropertiesService or SpreadsheetApp instead.',
+    usage: ['member'],
+  },
+  {
+    name: 'HTMLElement',
+    alternative:
+      'GAS V8 server runtime has no browser DOM elements. Use HtmlService for client UI.',
+    usage: ['constructor', 'member'],
+  },
+  {
+    name: 'Worker',
+    alternative: 'GAS V8 is single-threaded and has no Web Workers.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'BroadcastChannel',
+    alternative: 'GAS V8 has no BroadcastChannel API.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'MessageChannel',
+    alternative: 'GAS V8 has no MessageChannel API.',
+    usage: ['constructor'],
+  },
 ] as const;
 
 export const UNSUPPORTED_GLOBAL_MAP = new Map<string, UnsupportedGlobalSpec>(
@@ -312,6 +357,385 @@ export const ARRAY_ITERATION_METHOD_SET = new Set<string>(
   ARRAY_ITERATION_METHODS,
 );
 
+export const TOP_LEVEL_SENSITIVE_SERVICES: readonly string[] = [
+  'SpreadsheetApp',
+  'DriveApp',
+  'DocumentApp',
+  'SlidesApp',
+  'FormApp',
+  'GmailApp',
+  'MailApp',
+  'CalendarApp',
+  'UrlFetchApp',
+  'PropertiesService',
+  'CacheService',
+  'LockService',
+  'ScriptApp',
+  'Jdbc',
+  'Session',
+  'ContactsApp',
+  'GroupsApp',
+  'DataStudioApp',
+  'Maps',
+  'LanguageApp',
+] as const;
+
+export const TOP_LEVEL_SENSITIVE_SERVICE_SET = new Set<string>(
+  TOP_LEVEL_SENSITIVE_SERVICES,
+);
+
+export const SIMPLE_TRIGGER_NAMES: readonly string[] = [
+  'onOpen',
+  'onEdit',
+  'onSelectionChange',
+] as const;
+
+export const SIMPLE_TRIGGER_SET = new Set<string>(SIMPLE_TRIGGER_NAMES);
+
+export const SIMPLE_TRIGGER_RESTRICTED_SERVICES: readonly string[] = [
+  'UrlFetchApp',
+  'DriveApp',
+  'GmailApp',
+  'MailApp',
+  'CalendarApp',
+  'ContactsApp',
+  'GroupsApp',
+  'Jdbc',
+  'DataStudioApp',
+  // Major Advanced Google Services (OAuth required)
+  'Drive',
+  'Sheets',
+  'Gmail',
+  'Calendar',
+  'AdminDirectory',
+  'AdminReports',
+  'BigQuery',
+  'Chat',
+  'Classroom',
+  'Docs',
+  'Forms',
+  'People',
+  'Slides',
+  'Tasks',
+  'YouTube',
+] as const;
+
+export const SIMPLE_TRIGGER_RESTRICTED_SERVICE_SET = new Set<string>(
+  SIMPLE_TRIGGER_RESTRICTED_SERVICES,
+);
+
+export interface SimpleTriggerRestrictedMethodSpec {
+  readonly service: string;
+  readonly method: string;
+  readonly reason: string;
+}
+
+export const SIMPLE_TRIGGER_RESTRICTED_METHODS: readonly SimpleTriggerRestrictedMethodSpec[] =
+  [
+    {
+      service: 'SpreadsheetApp',
+      method: 'open',
+      reason:
+        'Opening spreadsheets by file reference requires full authorization.',
+    },
+    {
+      service: 'SpreadsheetApp',
+      method: 'openById',
+      reason:
+        'SpreadsheetApp.openById() is rejected in AuthMode.LIMITED even for the container-bound spreadsheet itself.',
+    },
+    {
+      service: 'SpreadsheetApp',
+      method: 'openByUrl',
+      reason:
+        'SpreadsheetApp.openByUrl() is rejected in AuthMode.LIMITED even for the container-bound spreadsheet itself.',
+    },
+    {
+      service: 'SpreadsheetApp',
+      method: 'create',
+      reason: 'Creating new spreadsheets requires full authorization.',
+    },
+    {
+      service: 'DocumentApp',
+      method: 'openById',
+      reason: 'DocumentApp.openById() requires full authorization.',
+    },
+    {
+      service: 'DocumentApp',
+      method: 'openByUrl',
+      reason: 'DocumentApp.openByUrl() requires full authorization.',
+    },
+    {
+      service: 'DocumentApp',
+      method: 'create',
+      reason: 'Creating new documents requires full authorization.',
+    },
+    {
+      service: 'SlidesApp',
+      method: 'openById',
+      reason: 'SlidesApp.openById() requires full authorization.',
+    },
+    {
+      service: 'SlidesApp',
+      method: 'openByUrl',
+      reason: 'SlidesApp.openByUrl() requires full authorization.',
+    },
+    {
+      service: 'SlidesApp',
+      method: 'create',
+      reason: 'Creating new presentations requires full authorization.',
+    },
+    {
+      service: 'FormApp',
+      method: 'openById',
+      reason: 'FormApp.openById() requires full authorization.',
+    },
+    {
+      service: 'FormApp',
+      method: 'openByUrl',
+      reason: 'FormApp.openByUrl() requires full authorization.',
+    },
+    {
+      service: 'FormApp',
+      method: 'create',
+      reason: 'Creating new forms requires full authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'newTrigger',
+      reason: 'Managing triggers requires full scriptapp authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'deleteTrigger',
+      reason: 'Managing triggers requires full scriptapp authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'getProjectTriggers',
+      reason: 'Reading project triggers requires full scriptapp authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'getUserTriggers',
+      reason: 'Reading user triggers requires full scriptapp authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'getOAuthToken',
+      reason:
+        'ScriptApp.getOAuthToken() silently returns an empty string in AuthMode.LIMITED even after manual authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'invalidateAuth',
+      reason: 'Invalidating authorization requires full authorization.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'requireScopes',
+      reason: 'Requiring OAuth scopes is unavailable in AuthMode.LIMITED.',
+    },
+    {
+      service: 'ScriptApp',
+      method: 'requireAllScopes',
+      reason: 'Requiring OAuth scopes is unavailable in AuthMode.LIMITED.',
+    },
+  ] as const;
+
+export const SIMPLE_TRIGGER_RESTRICTED_METHOD_MAP = new Map<
+  string,
+  SimpleTriggerRestrictedMethodSpec
+>(
+  SIMPLE_TRIGGER_RESTRICTED_METHODS.map((item) => [
+    `${item.service}.${item.method}`,
+    item,
+  ]),
+);
+
+export const SIMPLE_TRIGGER_RESTRICTED_UI_METHODS: readonly string[] = [
+  'showSidebar',
+  'showModalDialog',
+  'showModelessDialog',
+] as const;
+
+export const SIMPLE_TRIGGER_RESTRICTED_UI_METHOD_SET = new Set<string>(
+  SIMPLE_TRIGGER_RESTRICTED_UI_METHODS,
+);
+
+export const SIMPLE_TRIGGER_SHARING_METHODS: readonly string[] = [
+  'addEditor',
+  'addEditors',
+  'removeEditor',
+  'removeEditors',
+  'addViewer',
+  'addViewers',
+  'removeViewer',
+  'removeViewers',
+  'addCommenter',
+  'addCommenters',
+  'removeCommenter',
+  'removeCommenters',
+  'setSharing',
+  'setShareableByEditors',
+  'setAnonymousAccess',
+  'resetAnonymousAccess',
+] as const;
+
+export const SIMPLE_TRIGGER_SHARING_METHOD_SET = new Set<string>(
+  SIMPLE_TRIGGER_SHARING_METHODS,
+);
+
+export const PROTECTION_COLLIDING_SHARING_METHODS: readonly string[] = [
+  'addEditor',
+  'addEditors',
+  'removeEditor',
+  'removeEditors',
+] as const;
+
+export const PROTECTION_COLLIDING_SHARING_METHOD_SET = new Set<string>(
+  PROTECTION_COLLIDING_SHARING_METHODS,
+);
+
+/**
+ * Methods on GAS Protection (fluent builders returning Protection) and standard
+ * Array methods on Protection[] that preserve a Protection receiver type.
+ * Calls to methods outside this set (e.g. getRange(), getSheet(), getParent())
+ * switch the receiver type away from Protection.
+ */
+export const PROTECTION_CHAINABLE_METHODS: readonly string[] = [
+  'addEditor',
+  'addEditors',
+  'removeEditor',
+  'removeEditors',
+  'setDescription',
+  'setDomainEdit',
+  'setNamedRange',
+  'setRange',
+  'setRangeName',
+  'setUnprotectedRanges',
+  'setWarningOnly',
+  'at',
+  'find',
+  'pop',
+  'shift',
+  'filter',
+  'slice',
+  'concat',
+  'reverse',
+  'sort',
+] as const;
+
+export const PROTECTION_CHAINABLE_METHOD_SET = new Set<string>(
+  PROTECTION_CHAINABLE_METHODS,
+);
+
+export const SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS: readonly string[] = [
+  'getActiveUser',
+  'getEffectiveUser',
+] as const;
+
+export const SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET = new Set<string>(
+  SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS,
+);
+
+export interface ContainerBoundApiSpec {
+  readonly service: string;
+  readonly method: string;
+  readonly alternative: string;
+}
+
+export const CONTAINER_BOUND_APIS: readonly ContainerBoundApiSpec[] = [
+  {
+    service: 'SpreadsheetApp',
+    method: 'getActiveSpreadsheet',
+    alternative:
+      'Use SpreadsheetApp.openById(id) or SpreadsheetApp.openByUrl(url) in standalone scripts.',
+  },
+  {
+    service: 'SpreadsheetApp',
+    method: 'getActive',
+    alternative:
+      'Use SpreadsheetApp.openById(id) or SpreadsheetApp.openByUrl(url) in standalone scripts.',
+  },
+  {
+    service: 'SpreadsheetApp',
+    method: 'getActiveSheet',
+    alternative:
+      'Open the spreadsheet explicitly with SpreadsheetApp.openById(id).getSheetByName(name).',
+  },
+  {
+    service: 'SpreadsheetApp',
+    method: 'getActiveRange',
+    alternative:
+      'Open the spreadsheet and target range explicitly with openById(id).getSheetByName(name).getRange(...).',
+  },
+  {
+    service: 'SpreadsheetApp',
+    method: 'getUi',
+    alternative:
+      'Container UI is unavailable in standalone scripts. Use a container-bound script or Web App (HtmlService) instead.',
+  },
+  {
+    service: 'DocumentApp',
+    method: 'getActiveDocument',
+    alternative:
+      'Use DocumentApp.openById(id) or DocumentApp.openByUrl(url) in standalone scripts.',
+  },
+  {
+    service: 'DocumentApp',
+    method: 'getUi',
+    alternative:
+      'Container UI is unavailable in standalone scripts. Use a container-bound script or Web App (HtmlService) instead.',
+  },
+  {
+    service: 'SlidesApp',
+    method: 'getActivePresentation',
+    alternative:
+      'Use SlidesApp.openById(id) or SlidesApp.openByUrl(url) in standalone scripts.',
+  },
+  {
+    service: 'SlidesApp',
+    method: 'getUi',
+    alternative:
+      'Container UI is unavailable in standalone scripts. Use a container-bound script or Web App (HtmlService) instead.',
+  },
+  {
+    service: 'FormApp',
+    method: 'getActiveForm',
+    alternative:
+      'Use FormApp.openById(id) or FormApp.openByUrl(url) in standalone scripts.',
+  },
+  {
+    service: 'FormApp',
+    method: 'getUi',
+    alternative:
+      'Container UI is unavailable in standalone scripts. Use a container-bound script or Web App (HtmlService) instead.',
+  },
+  {
+    service: 'LockService',
+    method: 'getDocumentLock',
+    alternative:
+      'Use LockService.getScriptLock() or LockService.getUserLock() in standalone scripts.',
+  },
+  {
+    service: 'PropertiesService',
+    method: 'getDocumentProperties',
+    alternative:
+      'Use PropertiesService.getScriptProperties() or PropertiesService.getUserProperties() in standalone scripts.',
+  },
+  {
+    service: 'CacheService',
+    method: 'getDocumentCache',
+    alternative:
+      'Use CacheService.getScriptCache() or CacheService.getUserCache() in standalone scripts.',
+  },
+] as const;
+
+export const CONTAINER_BOUND_API_MAP = new Map<string, ContainerBoundApiSpec>(
+  CONTAINER_BOUND_APIS.map((item) => [`${item.service}.${item.method}`, item]),
+);
+
 export const RULE_NAMES = [
   'no-unsupported-globals',
   'no-node-builtins',
@@ -319,8 +743,29 @@ export const RULE_NAMES = [
   'no-static-class-fields',
   'no-async-trigger',
   'no-api-in-loop',
+  'no-unsupported-syntax',
+  'no-top-level-side-effects',
+  'no-simple-trigger-restricted-api',
+  'no-simple-trigger-user-identity',
+  'no-container-bound-api',
 ] as const;
 
 export type GasalarmRuleName = (typeof RULE_NAMES)[number];
+
+export const RECOMMENDED_RULE_NAMES = [
+  'no-unsupported-globals',
+  'no-node-builtins',
+  'no-private-fields',
+  'no-static-class-fields',
+  'no-async-trigger',
+  'no-api-in-loop',
+  'no-unsupported-syntax',
+  'no-top-level-side-effects',
+  'no-simple-trigger-restricted-api',
+] as const satisfies readonly GasalarmRuleName[];
+
+export const BIOME_INFO_RULE_NAMES = [
+  'no-simple-trigger-user-identity',
+] as const satisfies readonly GasalarmRuleName[];
 
 export const PLUGIN_NAME = 'gasalarm';

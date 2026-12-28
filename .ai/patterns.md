@@ -16,13 +16,14 @@
 - 各ルールは `src/biome/rules/<kebab-name>.ts` に 1 ファイル 1 ルールで配置し、`@biomejs/runtime/plugin` の `defineRule` を **named export**（`export const <camelName> = defineRule(...)`）する。
 - `tsdown.config.ts` が `src/biome/rules/*.ts` を 1 ルール = 1 単一ファイル ESM（`dist/biome/js/<kebab-name>.js`）としてバンドルし、`src/spec.ts` や `src/biome/helpers.ts` を内包したうえで `@biomejs/runtime/plugin` のみを `deps.neverBundle` で外部参照のまま残す（Biome `boa` ランタイムはローカル相対 import 解決に依存しない単一ファイル構成とする）。
 - `registerDiagnostic(element, severity, message)` の severity は Biome ランタイム規約の `'error' | 'warning' | 'information' | 'hint'` を使用する（`'warn'` / `'info'` ではない）。
-- スコープシャドウイング判定には `semantic: true` を有効にし、`src/biome/helpers.ts` の `isValueShadowed(semantic, node)` で `type` / `interface` / `importType` / `generic` 宣言を除外して値バインディングのみを判定する。
-- Biome CST の `.parent` は `JS_CALL_ARGUMENT_LIST` 等のリストコンテナノードを経由するため、親構造判定時はリストノードの介在を考慮する。
+- スコープシャドウイング判定には `semantic: true` を有効にし、`src/biome/helpers.ts` の `isValueShadowed(semantic, node)` で `type` / `interface` / `importType` / `generic` 宣言を除外して値バインディングのみを判定する。トップレベルの関数宣言（hoisted binding）のスコープ判定には `model.scopeHoistedTo(binding.syntax()) ?? binding.scope()`、宣言ノードからの逆引きには `model.asBinding(identBinding)` を使用する。
+- Biome CST の `.parent` は `JS_CALL_ARGUMENT_LIST` 等のリストコンテナノードを経由するため、親構造判定時はリストノードの介在を考慮する。また、ノード参照は呼び出しごとに新規ラッパーを返すため、オブジェクト同一性（`Set<AnyJsAstNode>` や `a === b`）に依存しない判定を行う。
 
 ## 4. Biome GritQL 生成パターン
 
 - `scripts/generate-biome-plugins.ts` は `src/spec.ts` の配列から `dist/biome/rules/<name>.grit`・`dist/biome/preset.json`・`biome-manifest.json` を生成する。
-- 各 `.grit` ファイルは先頭に `language js(typescript);` を置き、`register_diagnostic(span = $node, message = "...", severity = "error" | "warn")` を呼ぶ。
+- 各 `.grit` ファイルは先頭に `language js(typescript);` を置き、`register_diagnostic(span = $node, message = "...", severity = "error" | "warn" | "info")` を呼ぶ。
+- GritQL の `r"..."` 正規表現はノード文字列全体へのフルマッチであり、複合条件は括弧ではなく `and { ... }` を使用する。
 - `no-node-builtins` の `builtinRegex` は `NODE_BUILTINS` を `|` 連結して組み立てるため、ドットや特殊文字を含めない前提を保つ。
 
 ## 5. コーディング規約（Biome 準拠）

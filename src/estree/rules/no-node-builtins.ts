@@ -1,37 +1,5 @@
-import { NODE_BUILTIN_SET } from '../../spec.js';
+import { getStaticStringValue, isNodeBuiltinSpecifier } from '../helpers.js';
 import type { AstNode, RuleModule } from '../types.js';
-
-function isNodeBuiltinSpecifier(specifier: string): boolean {
-  if (specifier.startsWith('node:')) {
-    return true;
-  }
-  const root = specifier.split('/')[0];
-  return NODE_BUILTIN_SET.has(root);
-}
-
-function getStringLiteralValue(node: AstNode | undefined): string | null {
-  if (!node) return null;
-  if (node.type === 'Literal' && typeof node.value === 'string') {
-    return node.value;
-  }
-  if (node.type === 'TemplateLiteral') {
-    const expressions = node.expressions;
-    const quasis = node.quasis;
-    if (
-      Array.isArray(expressions) &&
-      expressions.length === 0 &&
-      Array.isArray(quasis) &&
-      quasis.length === 1
-    ) {
-      const quasi = quasis[0] as AstNode | undefined;
-      const value = quasi?.value as { cooked?: unknown } | undefined;
-      if (typeof value?.cooked === 'string') {
-        return value.cooked;
-      }
-    }
-  }
-  return null;
-}
 
 export const noNodeBuiltins: RuleModule = {
   meta: {
@@ -52,7 +20,7 @@ export const noNodeBuiltins: RuleModule = {
       sourceNode: AstNode | undefined,
       reportNode: AstNode,
     ): void {
-      const value = getStringLiteralValue(sourceNode);
+      const value = getStaticStringValue(sourceNode);
       if (value && isNodeBuiltinSpecifier(value)) {
         context.report({
           node: reportNode,

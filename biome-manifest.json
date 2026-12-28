@@ -21,6 +21,21 @@
         "no-api-in-loop": "./dist/biome/js/no-api-in-loop.js"
       },
       {
+        "no-unsupported-syntax": "./dist/biome/js/no-unsupported-syntax.js"
+      },
+      {
+        "no-top-level-side-effects": "./dist/biome/js/no-top-level-side-effects.js"
+      },
+      {
+        "no-simple-trigger-restricted-api": "./dist/biome/js/no-simple-trigger-restricted-api.js"
+      },
+      {
+        "no-simple-trigger-user-identity": "./dist/biome/js/no-simple-trigger-user-identity.js"
+      },
+      {
+        "no-container-bound-api": "./dist/biome/js/no-container-bound-api.js"
+      },
+      {
         "no-unsupported-globals-grit": "./dist/biome/rules/no-unsupported-globals.grit"
       },
       {
@@ -37,6 +52,21 @@
       },
       {
         "no-api-in-loop-grit": "./dist/biome/rules/no-api-in-loop.grit"
+      },
+      {
+        "no-unsupported-syntax-grit": "./dist/biome/rules/no-unsupported-syntax.grit"
+      },
+      {
+        "no-top-level-side-effects-grit": "./dist/biome/rules/no-top-level-side-effects.grit"
+      },
+      {
+        "no-simple-trigger-restricted-api-grit": "./dist/biome/rules/no-simple-trigger-restricted-api.grit"
+      },
+      {
+        "no-simple-trigger-user-identity-grit": "./dist/biome/rules/no-simple-trigger-user-identity.grit"
+      },
+      {
+        "no-container-bound-api-grit": "./dist/biome/rules/no-container-bound-api.grit"
       }
     ],
     "presets": {
@@ -46,7 +76,11 @@
         "no-private-fields",
         "no-static-class-fields",
         "no-async-trigger",
-        "no-api-in-loop"
+        "no-api-in-loop",
+        "no-unsupported-syntax",
+        "no-top-level-side-effects",
+        "no-simple-trigger-restricted-api",
+        "no-simple-trigger-user-identity"
       ],
       "recommended-grit": [
         "no-unsupported-globals-grit",
@@ -54,7 +88,11 @@
         "no-private-fields-grit",
         "no-static-class-fields-grit",
         "no-async-trigger-grit",
-        "no-api-in-loop-grit"
+        "no-api-in-loop-grit",
+        "no-unsupported-syntax-grit",
+        "no-top-level-side-effects-grit",
+        "no-simple-trigger-restricted-api-grit",
+        "no-simple-trigger-user-identity-grit"
       ]
     }
   },
