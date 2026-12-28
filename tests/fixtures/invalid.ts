@@ -95,3 +95,36 @@ export function badLoop(sheet: {
     return acc;
   }, 0);
 }
+
+const topLevelProps = PropertiesService.getScriptProperties().getProperty('KEY');
+
+export function badDomGlobals() {
+  const el = document.body;
+  const ls = localStorage.getItem('k');
+  const w = new Worker('w.js');
+  return [topLevelProps, el, ls, w];
+}
+
+export class BadSyntaxClass {
+  static #privateStatic = 1;
+  static {
+    void BadSyntaxClass.#privateStatic;
+  }
+  accessor count = 0;
+}
+
+export function badDynamicSyntax() {
+  const mod = import('./local-module.js');
+  const meta = import.meta.url;
+  const re = /[a-z]/v;
+  return [mod, meta, re];
+}
+
+export function onOpen() {
+  SpreadsheetApp.openById('sheet-id');
+  UrlFetchApp.fetch('https://example.com');
+  MailApp.getRemainingDailyQuota();
+  ScriptApp.getOAuthToken();
+  SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput('<b>x</b>'));
+  SpreadsheetApp.getActiveSpreadsheet().addEditor('user@example.com');
+}

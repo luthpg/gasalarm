@@ -19,6 +19,7 @@ export const noStaticClassFields: RuleModule = {
       PropertyDefinition(node) {
         if (node.static !== true) return;
         const key = node.key as AstNode | undefined;
+        if (key?.type === 'PrivateIdentifier') return;
         const name =
           key?.type === 'Identifier' && typeof key.name === 'string'
             ? key.name

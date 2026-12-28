@@ -7,8 +7,16 @@ export const noStaticClassFields = defineRule({
       (modifier) => modifier.kind === 'JS_STATIC_MODIFIER',
     );
     if (!isStatic) return;
+    if (
+      node.modifiers.some(
+        (modifier) => modifier.kind === 'JS_ACCESSOR_MODIFIER',
+      )
+    ) {
+      return;
+    }
 
     const memberName = node.name;
+    if (memberName?.kind === 'JS_PRIVATE_CLASS_MEMBER_NAME') return;
     const name =
       memberName?.kind === 'JS_LITERAL_MEMBER_NAME' && memberName.value
         ? memberName.value

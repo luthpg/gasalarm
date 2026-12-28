@@ -60,3 +60,40 @@ export function batchReadWrite(sheet: {
   const updated = rows.map((row) => row);
   range.setValues(updated);
 }
+
+export function onOpen() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ss.toast('Ready');
+  SpreadsheetApp.getUi().createMenu('Tools').addItem('Run', 'runJob').addToUi();
+  PropertiesService.getScriptProperties().getProperty('MODE');
+  CacheService.getDocumentCache().get('CACHE_KEY');
+  LockService.getScriptLock().tryLock(1000);
+  const sheet = ss.getActiveSheet();
+  sheet.protect().addEditor('editor@example.com');
+  ScriptApp.getScriptId();
+  ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.LIMITED);
+  Maps.newGeocoder();
+  Session.getTemporaryActiveUserKey();
+  Session.getActiveUserLocale();
+  Session.getScriptTimeZone();
+}
+
+export function onInstall() {
+  UrlFetchApp.fetch('https://example.com/install');
+  DriveApp.getRootFolder();
+}
+
+export function onFormSubmit() {
+  MailApp.sendEmail('a@example.com', 'Subject', 'Body');
+}
+
+export async function internalAsyncHelper() {
+  const value = await Promise.resolve(1);
+  return value;
+}
+
+export function validRegexes() {
+  const r1 = /[a-z]/u;
+  const r2 = new RegExp('[a-z]', 'u');
+  return [r1, r2];
+}

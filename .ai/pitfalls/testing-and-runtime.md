@@ -24,3 +24,14 @@
 - **OK**: `src/estree/types.ts` の `isShadowedInScope` のようにオプショナルチェーンと `try/catch` フォールバックを維持する。
 - **理由**: Oxlint と ESLint で実行時スコープ API が異なる場合でもクラッシュさせないため。
 - **参照**: `src/estree/types.ts`
+
+### GAS シンプルトリガー（`AuthMode.LIMITED`）の実測境界と `Protection.addEditor` 衝突
+
+- **NG**: シンプルトリガー制限を「`PropertiesService` 禁止」「`MailApp.getRemainingDailyQuota` 許可」「`ScriptApp.getOAuthToken` 許可」「`addEditor` 一律禁止」「`Session.getActiveUser()` 例外送出」といった推測で実装する。
+- **OK**: 2026-12-28 の実機 47 実行検証に基づき以下を契約として守る。
+  - `PropertiesService` / `CacheService` / `LockService`（Script / Document / User 全 9 ストア R/W）・`Maps`・`Ui.alert` / `prompt` / `createMenu`・`Browser.*`・`toast`・`ScriptApp.getScriptId` / `getAuthorizationInfo` は許可。
+  - `MailApp` は `getRemainingDailyQuota` を含め全面禁止、`ScriptApp.getOAuthToken` は認可後でも常時空文字を返すため禁止、`SpreadsheetApp.openById` / `openByUrl` はバインド先自身に対しても拒否のため禁止。
+  - `addEditor` / `addEditors` / `removeEditor` / `removeEditors` は `Protection`（`.protect()` / `.getProtections()` 由来）では認可通過するため除外し、ファイル共有変更のみを検出する。
+  - `Session.getActiveUser()` / `getEffectiveUser()` と `<e>.user` は別アカウント共同編集者発火時に例外を投げず空文字 `""` を返すサイレント罠のため、別ルール `no-simple-trigger-user-identity`（Biome `info` / ESTree オプトイン）へ分離する。
+- **理由**: GAS 公式ドキュメントの記載が粗く、推測でルールを広げると誤検知を招き、逆に `getOAuthToken` や `MailApp.getRemainingDailyQuota`・外部共同編集者の空文字返却を見落とすため。
+- **参照**: `src/spec.ts`, `src/estree/rules/no-simple-trigger-restricted-api.ts`, `src/biome/rules/no-simple-trigger-restricted-api.ts`, `src/estree/rules/no-simple-trigger-user-identity.ts`

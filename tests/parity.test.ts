@@ -14,7 +14,12 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decodeJsStringLiteral } from '../src/biome/helpers.js';
-import { PLUGIN_NAME, RULE_NAMES } from '../src/spec.js';
+import {
+  BIOME_INFO_RULE_NAMES,
+  PLUGIN_NAME,
+  RECOMMENDED_RULE_NAMES,
+  RULE_NAMES,
+} from '../src/spec.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const FIXTURES_DIR = resolve(ROOT, 'tests', 'fixtures');
@@ -166,14 +171,16 @@ describe('gasalarm parity tests (Oxlint, ESLint, Biome JS & Biome GritQL)', () =
   beforeAll(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'gasalarm-test-'));
 
-    // Oxlint config referencing built dist/index.mjs
+    // Oxlint config referencing built dist/index.mjs (9 shared recommended rules)
     oxlintConfigPath = join(tempDir, 'oxlint.json');
     const oxlintConfig = {
       jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
       rules: Object.fromEntries(
-        RULE_NAMES.map((rule) => [
+        RECOMMENDED_RULE_NAMES.map((rule) => [
           `${PLUGIN_NAME}/${rule}`,
-          rule === 'no-api-in-loop' ? 'warn' : 'error',
+          rule === 'no-api-in-loop' || rule === 'no-top-level-side-effects'
+            ? 'warn'
+            : 'error',
         ]),
       ),
     };
@@ -183,7 +190,7 @@ describe('gasalarm parity tests (Oxlint, ESLint, Biome JS & Biome GritQL)', () =
       'utf8',
     );
 
-    // Biome config referencing built dist/biome/js/*.js (Biome 2.6+ default JS plugins)
+    // Biome config referencing built dist/biome/js/*.js (9 shared recommended rules)
     biomeJsConfigPath = join(tempDir, 'biome.js.json');
     const biomeJsConfig = {
       linter: {
@@ -192,7 +199,7 @@ describe('gasalarm parity tests (Oxlint, ESLint, Biome JS & Biome GritQL)', () =
           preset: 'none',
         },
       },
-      plugins: RULE_NAMES.map((rule) =>
+      plugins: RECOMMENDED_RULE_NAMES.map((rule) =>
         resolve(ROOT, 'dist', 'biome', 'js', `${rule}.js`),
       ),
     };
@@ -202,7 +209,7 @@ describe('gasalarm parity tests (Oxlint, ESLint, Biome JS & Biome GritQL)', () =
       'utf8',
     );
 
-    // Biome config referencing generated dist/biome/rules/*.grit (GritQL fallback / 2.0–2.5 compat)
+    // Biome config referencing generated dist/biome/rules/*.grit (9 shared recommended rules)
     biomeGritConfigPath = join(tempDir, 'biome.grit.json');
     const biomeGritConfig = {
       linter: {
@@ -211,7 +218,7 @@ describe('gasalarm parity tests (Oxlint, ESLint, Biome JS & Biome GritQL)', () =
           preset: 'none',
         },
       },
-      plugins: RULE_NAMES.map((rule) =>
+      plugins: RECOMMENDED_RULE_NAMES.map((rule) =>
         resolve(ROOT, 'dist', 'biome', 'rules', `${rule}.grit`),
       ),
     };
@@ -271,10 +278,16 @@ export default [
       };
       configs: Array<Record<string, string>>;
     };
+    const expectedBiomeRecommended = [
+      ...RECOMMENDED_RULE_NAMES,
+      ...BIOME_INFO_RULE_NAMES,
+    ];
     expect(manifest.version).toBe(1);
-    expect(manifest.plugins.presets.recommended).toEqual([...RULE_NAMES]);
+    expect(manifest.plugins.presets.recommended).toEqual(
+      expectedBiomeRecommended,
+    );
     expect(manifest.plugins.presets['recommended-grit']).toEqual(
-      RULE_NAMES.map((rule) => `${rule}-grit`),
+      expectedBiomeRecommended.map((rule) => `${rule}-grit`),
     );
 
     const ruleEntries = Object.assign({}, ...manifest.plugins.rules) as Record<
@@ -311,7 +324,7 @@ export default [
     expect(gasalarmDiags).toHaveLength(0);
   });
 
-  it('Oxlint detects all 6 gasalarm rules on invalid.ts', () => {
+  it('Oxlint detects all 9 recommended gasalarm rules on invalid.ts', () => {
     const res = runCommand(
       OXLINT_BIN,
       ['-c', oxlintConfigPath, '--format=json', INVALID_FIXTURE],
@@ -322,7 +335,7 @@ export default [
     };
     const codes = new Set(parsed.diagnostics.map((d) => d.code));
 
-    for (const rule of RULE_NAMES) {
+    for (const rule of RECOMMENDED_RULE_NAMES) {
       expect(
         Array.from(codes).some((c) => c.includes(rule)),
         `Expected Oxlint to report ${rule}, got: ${Array.from(codes).join(', ')}`,
@@ -339,7 +352,7 @@ export default [
     expect(res.status, `Biome JS output:\n${res.output}`).toBe(0);
   });
 
-  it('Biome JS plugins detect all 6 rule categories on invalid.ts with ESTree-matching messages', () => {
+  it('Biome JS plugins detect all 9 recommended rule categories on invalid.ts with ESTree-matching messages', () => {
     const res = runCommand(
       BIOME_BIN,
       [
@@ -361,6 +374,13 @@ export default [
     expect(res.output).toContain("Static class field 'version'");
     expect(res.output).toContain("GAS entrypoint 'doGet' must not be async");
     expect(res.output).toContain("Avoid calling 'getValue()' inside a loop");
+    expect(res.output).toContain("Dynamic 'import()' is unsupported");
+    expect(res.output).toContain(
+      "Avoid calling GAS service 'PropertiesService' at the top level",
+    );
+    expect(res.output).toContain(
+      "API 'SpreadsheetApp.openById()' cannot be used inside simple trigger 'onOpen'",
+    );
   });
 
   it('Biome GritQL plugins report zero diagnostics on valid.ts', () => {
@@ -372,7 +392,7 @@ export default [
     expect(res.status, `Biome GritQL output:\n${res.output}`).toBe(0);
   });
 
-  it('Biome GritQL plugins detect all 6 rule categories on invalid.ts', () => {
+  it('Biome GritQL plugins detect all 9 recommended rule categories on invalid.ts', () => {
     const res = runCommand(
       BIOME_BIN,
       [
@@ -394,6 +414,11 @@ export default [
     expect(res.output).toContain(
       'Avoid calling single-cell/single-row GAS APIs inside a loop',
     );
+    expect(res.output).toContain("Dynamic 'import()' is unsupported");
+    expect(res.output).toContain('Avoid calling GAS service at the top level');
+    expect(res.output).toContain(
+      'This API cannot be used inside simple triggers',
+    );
   });
 
   it('Oxlint, ESLint, Biome JS, and Biome GritQL report identical diagnostic counts and line numbers on valid.ts and invalid.ts', () => {
@@ -407,7 +432,7 @@ export default [
     const biomeJsLines = getBiomeLines(biomeJsConfigPath, INVALID_FIXTURE);
     const biomeGritLines = getBiomeLines(biomeGritConfigPath, INVALID_FIXTURE);
 
-    expect(oxlintLines.length).toBeGreaterThanOrEqual(30);
+    expect(oxlintLines.length).toBeGreaterThanOrEqual(45);
     expect(eslintLines).toEqual(oxlintLines);
     expect(biomeJsLines).toEqual(oxlintLines);
     expect(biomeGritLines).toEqual(oxlintLines);
@@ -802,7 +827,493 @@ export default [
     }
   });
 
+  it('detects all 8 added DOM/Web globals across Oxlint, ESLint, Biome JS, and Biome GritQL', () => {
+    const domFile = join(tempDir, 'dom-globals.ts');
+    writeFileSync(
+      domFile,
+      `export function badDom() {
+  const a = document.getElementById('root');
+  const b = localStorage.getItem('k');
+  const c = sessionStorage.getItem('k');
+  const d = indexedDB.open('db');
+  const e = HTMLElement.prototype;
+  const f = new Worker('w.js');
+  const g = new BroadcastChannel('ch');
+  const h = new MessageChannel();
+  return [a, b, c, d, e, f, g, h];
+}
+`,
+      'utf8',
+    );
+    const expected = [2, 3, 4, 5, 6, 7, 8, 9];
+    expect(getOxlintLines(oxlintConfigPath, domFile)).toEqual(expected);
+    expect(getEslintLines(eslintConfigPath, domFile)).toEqual(expected);
+    expect(getBiomeLines(biomeJsConfigPath, domFile)).toEqual(expected);
+    expect(getBiomeLines(biomeGritConfigPath, domFile)).toEqual(expected);
+  });
+
+  it('detects all 7 unsupported syntaxes with cross-rule deduplication across all 4 engines', () => {
+    const synFile = join(tempDir, 'unsupported-syntax.ts');
+    writeFileSync(
+      synFile,
+      `const awaited = await Promise.resolve(1);
+for await (const item of [Promise.resolve(1)]) { void item; }
+const dynLocal = import('./local.js');
+const dynNode = import('fs');
+const metaUrl = import.meta.url;
+export class SyntaxClass {
+  static #privStatic = 1;
+  static accessor staticAcc = 2;
+  static { void SyntaxClass.#privStatic; }
+  accessor instAcc = 3;
+}
+export function useUsing(d: Disposable, ad: AsyncDisposable) {
+  using a = d;
+  for (using b of [d]) { void b; }
+  const fn = async () => {
+    await using c = ad;
+    return [a, c];
+  };
+  return fn;
+}
+const re1 = /[a-z]/v;
+const re2 = new RegExp('[a-z]', 'gv');
+const re3 = RegExp('[a-z]', 'v');
+export { awaited, dynLocal, dynNode, metaUrl, re1, re2, re3 };
+`,
+      'utf8',
+    );
+    // Dedup guarantees:
+    // line 4: import('fs') -> 1 diagnostic (no-node-builtins only)
+    // line 5: import.meta.url -> 1 diagnostic (MetaProperty only)
+    // line 7: static #privStatic = 1 -> 1 diagnostic (no-private-fields only)
+    // line 8: static accessor staticAcc = 2 -> 1 diagnostic (no-unsupported-syntax only)
+    // line 9: static { void SyntaxClass.#privStatic; } -> 2 diagnostics (staticBlock + #privStatic ref)
+    const expected = [1, 2, 3, 4, 5, 7, 8, 9, 9, 10, 13, 14, 16, 21, 22, 23];
+    expect(getOxlintLines(oxlintConfigPath, synFile)).toEqual(expected);
+    expect(getEslintLines(eslintConfigPath, synFile)).toEqual(expected);
+    expect(getBiomeLines(biomeJsConfigPath, synFile)).toEqual(expected);
+    expect(getBiomeLines(biomeGritConfigPath, synFile)).toEqual(expected);
+  });
+
+  it('detects top-level GAS side effects once per chain and ignores function/class scopes across all 4 engines', () => {
+    const topFile = join(tempDir, 'top-level-side-effects.ts');
+    writeFileSync(
+      topFile,
+      `const props = PropertiesService.getScriptProperties().getProperty('API_KEY');
+const ss = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Data');
+if (props) {
+  CacheService.getScriptCache().put('k', 'v');
+}
+export function insideFn() {
+  return PropertiesService.getScriptProperties().getProperty('OK');
+}
+export class Holder {
+  read() {
+    return SpreadsheetApp.getActiveSpreadsheet();
+  }
+}
+export { ss };
+`,
+      'utf8',
+    );
+    const expected = [1, 2, 4];
+    expect(getOxlintLines(oxlintConfigPath, topFile)).toEqual(expected);
+    expect(getEslintLines(eslintConfigPath, topFile)).toEqual(expected);
+    expect(getBiomeLines(biomeJsConfigPath, topFile)).toEqual(expected);
+    expect(getBiomeLines(biomeGritConfigPath, topFile)).toEqual(expected);
+  });
+
+  it('detects direct simple-trigger restricted APIs with chain dedup and Protection exclusion across all 4 engines', () => {
+    const directFile = join(tempDir, 'simple-trigger-direct.ts');
+    writeFileSync(
+      directFile,
+      `export function onOpen() {
+  SpreadsheetApp.openById('id').addEditor('u@example.com');
+  SpreadsheetApp.openByUrl('https://docs.google.com/spreadsheets/d/1');
+  SpreadsheetApp.create('New');
+  UrlFetchApp.fetch('https://example.com');
+  DriveApp.getRootFolder();
+  MailApp.getRemainingDailyQuota();
+  ScriptApp.getOAuthToken();
+  ScriptApp.newTrigger('run');
+  SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput('<b>x</b>'));
+  SpreadsheetApp.getActiveSpreadsheet().addEditor('u@example.com');
+  SpreadsheetApp.getActiveSpreadsheet().setSharing(DriveApp.Access.ANYONE, DriveApp.Permission.VIEW);
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  sheet.protect().addEditor('ok@example.com');
+  sheet.getRange('A1').protect().removeEditor('ok@example.com');
+  PropertiesService.getScriptProperties().setProperty('k', 'v');
+  CacheService.getUserCache().put('k', 'v');
+  LockService.getDocumentLock().tryLock(100);
+  ScriptApp.getScriptId();
+  ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.LIMITED);
+  Maps.newGeocoder();
+  SpreadsheetApp.getUi().alert('ok');
+  SpreadsheetApp.getActiveSpreadsheet().toast('ok');
+}
+export function onInstall() {
+  UrlFetchApp.fetch('https://example.com/install');
+}
+export function doGet() {
+  UrlFetchApp.fetch('https://example.com/get');
+}
+export function onFormSubmit() {
+  MailApp.sendEmail('a@example.com', 's', 'b');
+}
+`,
+      'utf8',
+    );
+    // Line 2 has chained openById + addEditor -> deduplicated to 1 diagnostic.
+    // Lines 14-23 (Protection.addEditor/removeEditor, Properties/Cache/Lock, getScriptId/getAuthorizationInfo, Maps, alert, toast) are allowed.
+    // onInstall / doGet / onFormSubmit are exempt.
+    const expected = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    expect(getOxlintLines(oxlintConfigPath, directFile)).toEqual(expected);
+    expect(getEslintLines(eslintConfigPath, directFile)).toEqual(expected);
+    expect(getBiomeLines(biomeJsConfigPath, directFile)).toEqual(expected);
+    expect(getBiomeLines(biomeGritConfigPath, directFile)).toEqual(expected);
+  });
+
+  it('tracks indirect helper calls, guards recursion cycles, and excludes Protection variables across Oxlint, ESLint, and Biome JS', () => {
+    const indirectFile = join(tempDir, 'simple-trigger-indirect.ts');
+    writeFileSync(
+      indirectFile,
+      `function fetchRemote() {
+  return UrlFetchApp.fetch('https://example.com');
+}
+function intermediate() {
+  return fetchRemote();
+}
+function ping(n: number): number {
+  return n > 0 ? pong(n - 1) : 0;
+}
+function pong(n: number): number {
+  return n > 0 ? ping(n - 1) : 0;
+}
+export function onEdit() {
+  intermediate();
+  ping(2);
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const protection = sheet.protect();
+  protection.addEditor('ok@example.com');
+  const protections = sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE);
+  for (const p of protections) {
+    p.removeEditor('ok@example.com');
+  }
+  protections.forEach((p) => {
+    p.addEditors(['ok@example.com']);
+  });
+}
+export function manualRun() {
+  intermediate();
+}
+`,
+      'utf8',
+    );
+    // Only line 14 (intermediate() call inside onEdit) is reported;
+    // helper definitions, manualRun, recursion cycle ping/pong, and Protection variables are all clean.
+    const expected = [14];
+    expect(getOxlintLines(oxlintConfigPath, indirectFile)).toEqual(expected);
+    expect(getEslintLines(eslintConfigPath, indirectFile)).toEqual(expected);
+    expect(getBiomeLines(biomeJsConfigPath, indirectFile)).toEqual(expected);
+  });
+
+  it('reports simple-trigger user identity risks with Biome INFO (--error-on-warnings exit 0) and ESTree opt-in parity', async () => {
+    const { recommendedRules } = await import(
+      pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href
+    );
+    expect(
+      recommendedRules[`${PLUGIN_NAME}/no-simple-trigger-user-identity`],
+    ).toBeUndefined();
+    expect(
+      recommendedRules[`${PLUGIN_NAME}/no-container-bound-api`],
+    ).toBeUndefined();
+
+    const identityOxlintCfg = join(tempDir, 'oxlint.identity.json');
+    writeFileSync(
+      identityOxlintCfg,
+      JSON.stringify({
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: {
+          [`${PLUGIN_NAME}/no-simple-trigger-user-identity`]: 'warn',
+        },
+      }),
+      'utf8',
+    );
+    const identityEslintCfg = join(tempDir, 'eslint.identity.config.mjs');
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+    writeFileSync(
+      identityEslintCfg,
+      `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: { '${PLUGIN_NAME}/no-simple-trigger-user-identity': 'warn' },
+  },
+];
+`,
+      'utf8',
+    );
+    const identityBiomeJsCfg = join(tempDir, 'biome.identity.js.json');
+    writeFileSync(
+      identityBiomeJsCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'js',
+            'no-simple-trigger-user-identity.js',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+    const identityBiomeGritCfg = join(tempDir, 'biome.identity.grit.json');
+    writeFileSync(
+      identityBiomeGritCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'rules',
+            'no-simple-trigger-user-identity.grit',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+
+    const directIdentityFile = join(tempDir, 'user-identity-direct.ts');
+    writeFileSync(
+      directIdentityFile,
+      `export function onOpen(e: { user: { getEmail(): string } }) {
+  const a = Session.getActiveUser().getEmail();
+  const b = Session.getEffectiveUser().getEmail();
+  const c = e.user.getEmail();
+  const safe = Session.getTemporaryActiveUserKey();
+  return [a, b, c, safe];
+}
+export function manualHelper(e: { user: { getEmail(): string } }) {
+  return [Session.getActiveUser().getEmail(), e.user.getEmail()];
+}
+`,
+      'utf8',
+    );
+    const expectedDirect = [2, 3, 4];
+    expect(getOxlintLines(identityOxlintCfg, directIdentityFile)).toEqual(
+      expectedDirect,
+    );
+    expect(getEslintLines(identityEslintCfg, directIdentityFile)).toEqual(
+      expectedDirect,
+    );
+    expect(getBiomeLines(identityBiomeJsCfg, directIdentityFile)).toEqual(
+      expectedDirect,
+    );
+    expect(getBiomeLines(identityBiomeGritCfg, directIdentityFile)).toEqual(
+      expectedDirect,
+    );
+
+    // Biome INFO diagnostics must exit 0 even with --error-on-warnings
+    for (const cfg of [identityBiomeJsCfg, identityBiomeGritCfg]) {
+      const infoRes = runCommand(
+        BIOME_BIN,
+        [
+          'lint',
+          '--config-path',
+          cfg,
+          '--error-on-warnings',
+          '--reporter=rdjson',
+          directIdentityFile,
+        ],
+        ROOT,
+      );
+      expect(infoRes.status, infoRes.output).toBe(0);
+      const jsonStart = infoRes.stdout.indexOf('{');
+      const parsed = JSON.parse(infoRes.stdout.slice(jsonStart)) as {
+        diagnostics: Array<{ code?: { value?: string }; severity?: string }>;
+      };
+      const pluginDiags = parsed.diagnostics.filter(
+        (d) => d.code?.value === 'plugin',
+      );
+      expect(pluginDiags).toHaveLength(3);
+      for (const diag of pluginDiags) {
+        expect(diag.severity).toBe('INFO');
+      }
+    }
+
+    // Indirect helper tracking + destructuring + inner param shadowing (3 engines: Oxlint, ESLint, Biome JS)
+    const indirectIdentityFile = join(tempDir, 'user-identity-indirect.ts');
+    writeFileSync(
+      indirectIdentityFile,
+      `function readCurrentEmail() {
+  return Session.getActiveUser().getEmail();
+}
+export function onEdit({ user }: { user: { getEmail(): string } }) {
+  const email = readCurrentEmail();
+  return [user, email];
+}
+export function onSelectionChange(e: { user: unknown }) {
+  const inner = (e: { user: unknown }) => e.user;
+  return [inner({ user: 'local' }), e.user];
+}
+`,
+      'utf8',
+    );
+    const expectedIndirect = [4, 5, 10];
+    expect(getOxlintLines(identityOxlintCfg, indirectIdentityFile)).toEqual(
+      expectedIndirect,
+    );
+    expect(getEslintLines(identityEslintCfg, indirectIdentityFile)).toEqual(
+      expectedIndirect,
+    );
+    expect(getBiomeLines(identityBiomeJsCfg, indirectIdentityFile)).toEqual(
+      expectedIndirect,
+    );
+  });
+
+  it('detects opt-in container-bound GAS APIs across all 4 engines and respects shadowing in ESTree and Biome JS', () => {
+    const cbOxlintCfg = join(tempDir, 'oxlint.container.json');
+    writeFileSync(
+      cbOxlintCfg,
+      JSON.stringify({
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: {
+          [`${PLUGIN_NAME}/no-container-bound-api`]: 'error',
+        },
+      }),
+      'utf8',
+    );
+    const cbEslintCfg = join(tempDir, 'eslint.container.config.mjs');
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+    writeFileSync(
+      cbEslintCfg,
+      `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: { '${PLUGIN_NAME}/no-container-bound-api': 'error' },
+  },
+];
+`,
+      'utf8',
+    );
+    const cbBiomeJsCfg = join(tempDir, 'biome.container.js.json');
+    writeFileSync(
+      cbBiomeJsCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(ROOT, 'dist', 'biome', 'js', 'no-container-bound-api.js'),
+        ],
+      }),
+      'utf8',
+    );
+    const cbBiomeGritCfg = join(tempDir, 'biome.container.grit.json');
+    writeFileSync(
+      cbBiomeGritCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'rules',
+            'no-container-bound-api.grit',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+
+    const cbFile = join(tempDir, 'container-bound.ts');
+    writeFileSync(
+      cbFile,
+      `export function badStandalone() {
+  SpreadsheetApp.getActiveSpreadsheet();
+  SpreadsheetApp.getActive();
+  SpreadsheetApp.getActiveSheet();
+  SpreadsheetApp.getActiveRange();
+  SpreadsheetApp.getUi();
+  DocumentApp.getActiveDocument();
+  DocumentApp.getUi();
+  SlidesApp.getActivePresentation();
+  SlidesApp.getUi();
+  FormApp.getActiveForm();
+  FormApp.getUi();
+  LockService.getDocumentLock();
+  PropertiesService.getDocumentProperties();
+  CacheService.getDocumentCache();
+}
+export function okStandalone() {
+  SpreadsheetApp.openById('id');
+  PropertiesService.getScriptProperties();
+  CacheService.getUserCache();
+  LockService.getScriptLock();
+}
+`,
+      'utf8',
+    );
+    const expectedCb = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    expect(getOxlintLines(cbOxlintCfg, cbFile)).toEqual(expectedCb);
+    expect(getEslintLines(cbEslintCfg, cbFile)).toEqual(expectedCb);
+    expect(getBiomeLines(cbBiomeJsCfg, cbFile)).toEqual(expectedCb);
+    expect(getBiomeLines(cbBiomeGritCfg, cbFile)).toEqual(expectedCb);
+
+    const cbShadowFile = join(tempDir, 'container-bound-shadow.ts');
+    writeFileSync(
+      cbShadowFile,
+      `export function shadowed(SpreadsheetApp: { getActiveSpreadsheet(): void }) {
+  SpreadsheetApp.getActiveSpreadsheet();
+}
+`,
+      'utf8',
+    );
+    expect(getOxlintLines(cbOxlintCfg, cbShadowFile)).toEqual([]);
+    expect(getEslintLines(cbEslintCfg, cbShadowFile)).toEqual([]);
+    expect(getBiomeLines(cbBiomeJsCfg, cbShadowFile)).toEqual([]);
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
+    const PLAYGROUND_CORE_RULES = [
+      'no-unsupported-globals',
+      'no-node-builtins',
+      'no-private-fields',
+      'no-static-class-fields',
+      'no-async-trigger',
+      'no-api-in-loop',
+    ] as const;
+
     it('Oxlint overrides allow browser APIs in src/client and catch GAS violations in src/server', () => {
       const okRes = runCommand(
         OXLINT_BIN,
@@ -827,7 +1338,7 @@ export default [
         diagnostics: Array<{ code: string }>;
       };
       const codes = new Set(parsed.diagnostics.map((d) => d.code));
-      for (const rule of RULE_NAMES) {
+      for (const rule of PLAYGROUND_CORE_RULES) {
         expect(Array.from(codes).some((c) => c.includes(rule))).toBe(true);
       }
     });
@@ -956,7 +1467,7 @@ export default [
             .filter((id): id is string => id !== null),
         ),
       );
-      for (const rule of RULE_NAMES) {
+      for (const rule of PLAYGROUND_CORE_RULES) {
         expect(
           ruleIds.has(`${PLUGIN_NAME}/${rule}`),
           `Expected ESLint to report ${PLUGIN_NAME}/${rule}, got: ${Array.from(ruleIds).join(', ')}`,
