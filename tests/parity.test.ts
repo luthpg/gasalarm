@@ -1721,6 +1721,8 @@ export function check(a: fetch, b: SpreadsheetApp, c: URL, d: PropertiesService)
     expect(oxMsgRes.output).toContain(
       "returns the trigger creator's executing account",
     );
+    expect(oxMsgRes.output).toContain('for anonymous correlation');
+    expect(oxMsgRes.output).toContain('application-verified identity');
     const biomeJsMsgRes = runCommand(
       BIOME_BIN,
       [
@@ -1735,6 +1737,8 @@ export function check(a: fetch, b: SpreadsheetApp, c: URL, d: PropertiesService)
     expect(biomeJsMsgRes.output).toContain(
       "returns the trigger creator's executing account",
     );
+    expect(biomeJsMsgRes.output).toContain('for anonymous correlation');
+    expect(biomeJsMsgRes.output).toContain('application-verified identity');
     const biomeGritMsgRes = runCommand(
       BIOME_BIN,
       [
@@ -1749,6 +1753,8 @@ export function check(a: fetch, b: SpreadsheetApp, c: URL, d: PropertiesService)
     expect(biomeGritMsgRes.output).toContain(
       "returns the trigger creator's executing account",
     );
+    expect(biomeGritMsgRes.output).toContain('for anonymous correlation');
+    expect(biomeGritMsgRes.output).toContain('application-verified identity');
   });
 
   describe('playground/fullstack directory-scoped integration', () => {

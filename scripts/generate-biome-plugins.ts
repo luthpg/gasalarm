@@ -538,7 +538,7 @@ const unreliableSessionOr = SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS.map(
   (m) => `\`${m}\``,
 ).join(', ');
 const eventUserMsg =
-  "Event '.user' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.";
+  "Event '.user' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.";
 const simpleTriggerUserIdentityGrit = `
 language js(typescript);
 
@@ -548,7 +548,7 @@ or {
     $node <: ${withinSimpleTriggerGrit},
     register_diagnostic(
       span = $node,
-      message = "'Session.getActiveUser()' / 'Session.getEffectiveUser()' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.",
+      message = "'Session.getActiveUser()' / 'Session.getEffectiveUser()' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.",
       severity = "info"
     )
   },
