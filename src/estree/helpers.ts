@@ -11,6 +11,7 @@ import {
 import {
   type AstNode,
   isShadowedInScope,
+  isValueScopeVariable,
   type RuleContext,
   type ScopeVariable,
 } from './types.js';
@@ -212,7 +213,9 @@ function isShadowedByNonTopLevel(
       if (scope.type === 'module' || scope.type === 'global') {
         return false;
       }
-      if (scope.variables?.some((v) => v.name === name)) {
+      if (
+        scope.variables?.some((v) => v.name === name && isValueScopeVariable(v))
+      ) {
         return true;
       }
       scope = scope.upper ?? undefined;
@@ -233,7 +236,9 @@ function resolveScopeVariable(
   try {
     let scope = getScope.call(context.sourceCode, node);
     while (scope) {
-      const matched = scope.variables?.find((v) => v.name === name);
+      const matched = scope.variables?.find(
+        (v) => v.name === name && isValueScopeVariable(v),
+      );
       if (matched) return matched;
       scope = scope.upper ?? undefined;
     }
@@ -242,6 +247,19 @@ function resolveScopeVariable(
   }
   return null;
 }
+
+const PROTECTION_ELEMENT_FIRST_PARAM_METHODS = new Set<string>([
+  'forEach',
+  'map',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'some',
+  'every',
+  'flatMap',
+]);
 
 interface ProtectionBindings {
   readonly variables: Set<ScopeVariable>;
@@ -388,8 +406,10 @@ function collectProtectionDerivedBindings(
         const callee = unwrapChainExpression(
           node.callee as AstNode | undefined,
         );
+        const methodName = getMemberPropertyName(callee);
         if (
           callee?.type === 'MemberExpression' &&
+          methodName !== null &&
           isProtectionDerivedExpr(
             callee.object as AstNode | undefined,
             bindings,
@@ -402,10 +422,39 @@ function collectProtectionDerivedBindings(
           if (
             (firstArg?.type === 'ArrowFunctionExpression' ||
               firstArg?.type === 'FunctionExpression') &&
-            Array.isArray(firstArg.params) &&
-            firstArg.params.length > 0
+            Array.isArray(firstArg.params)
           ) {
-            addPatternIds(firstArg.params[0] as AstNode | undefined, firstArg);
+            const params = firstArg.params as AstNode[];
+            if (PROTECTION_ELEMENT_FIRST_PARAM_METHODS.has(methodName)) {
+              if (params.length > 0) {
+                addPatternIds(params[0], firstArg);
+              }
+            } else if (
+              methodName === 'reduce' ||
+              methodName === 'reduceRight'
+            ) {
+              // For reduce/reduceRight: params[1] is the Protection element;
+              // params[0] (accumulator) is only Protection-derived when initialValue is omitted or Protection-derived.
+              if (params.length > 1) {
+                addPatternIds(params[1], firstArg);
+              }
+              if (params.length > 0) {
+                const hasInitialValue = node.arguments.length >= 2;
+                if (
+                  !hasInitialValue ||
+                  isProtectionDerivedExpr(
+                    node.arguments[1] as AstNode | undefined,
+                    bindings,
+                    context,
+                  )
+                ) {
+                  addPatternIds(params[0], firstArg);
+                }
+              }
+            } else if (methodName === 'sort') {
+              if (params.length > 0) addPatternIds(params[0], firstArg);
+              if (params.length > 1) addPatternIds(params[1], firstArg);
+            }
           }
         }
       }

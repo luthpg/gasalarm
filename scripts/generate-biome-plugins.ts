@@ -485,10 +485,22 @@ const protectionChainableOr = PROTECTION_CHAINABLE_METHODS.map(
 const simpleTriggerRestrictedApiGrit = `
 language js(typescript);
 
+pattern is_protection_receiver() {
+  or {
+    \`$r.protect($a)\`,
+    \`$r.getProtections($a)\`,
+    JsCallExpression(callee = JsStaticMemberExpression(object = is_protection_receiver(), member = or { ${protectionChainableOr} })),
+    JsComputedMemberExpression(object = is_protection_receiver())
+  }
+}
+
 pattern is_restricted_call() {
   or {
     \`$svc.$m($a)\` where { $svc <: or { ${restrictedSvcOr} } },
-${restrictedCallPatternBranches}
+${restrictedCallPatternBranches},
+    \`$r.$m($a)\` where { $m <: or { ${restrictedUiOr} } },
+    \`$r.$m($a)\` where { $m <: or { ${nonCollidingSharingOr} } },
+    \`$r.$m($a)\` where { and { $m <: or { ${collidingSharingOr} }, not $r <: is_protection_receiver() } }
   }
 }
 
@@ -499,15 +511,6 @@ pattern has_restricted_in_receiver() {
     JsCallExpression(callee = JsComputedMemberExpression(object = has_restricted_in_receiver())),
     JsStaticMemberExpression(object = has_restricted_in_receiver()),
     JsComputedMemberExpression(object = has_restricted_in_receiver())
-  }
-}
-
-pattern is_protection_receiver() {
-  or {
-    \`$r.protect($a)\`,
-    \`$r.getProtections($a)\`,
-    JsCallExpression(callee = JsStaticMemberExpression(object = is_protection_receiver(), member = or { ${protectionChainableOr} })),
-    JsComputedMemberExpression(object = is_protection_receiver())
   }
 }
 
@@ -535,7 +538,7 @@ const unreliableSessionOr = SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS.map(
   (m) => `\`${m}\``,
 ).join(', ');
 const eventUserMsg =
-  "Event '.user' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger if reliable user identity is required.";
+  "Event '.user' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.";
 const simpleTriggerUserIdentityGrit = `
 language js(typescript);
 
@@ -545,7 +548,7 @@ or {
     $node <: ${withinSimpleTriggerGrit},
     register_diagnostic(
       span = $node,
-      message = "'Session.getActiveUser()' / 'Session.getEffectiveUser()' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger if reliable user identity is required.",
+      message = "'Session.getActiveUser()' / 'Session.getEffectiveUser()' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.",
       severity = "info"
     )
   },

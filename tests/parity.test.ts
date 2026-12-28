@@ -1513,6 +1513,244 @@ export function onSelectionChange({ ['user']: u }: any) {
     expect(getBiomeLines(idBiomeJsCfg, idFile)).toEqual(expectedIdLines);
   });
 
+  it('handles PR #6 Round 2 regressions: chained sharing dedup, reduce accumulator Protection check, type-only shadowing, and user-identity message accuracy', () => {
+    // 1. Chained sharing methods (#1) across all 4 engines (function declaration + arrow function)
+    const chainedSharingFile = join(tempDir, 'pr6-r2-chained-sharing.ts');
+    writeFileSync(
+      chainedSharingFile,
+      `export function onEdit() {
+  SpreadsheetApp.getActiveSpreadsheet().addEditor('a@example.com').removeEditor('b@example.com');
+}
+export const onOpen = () => {
+  SpreadsheetApp.getActiveSpreadsheet().addViewer('a@example.com').removeViewer('b@example.com');
+};
+`,
+      'utf8',
+    );
+    const expectedChained = [2, 5];
+    expect(getOxlintLines(oxlintConfigPath, chainedSharingFile)).toEqual(
+      expectedChained,
+    );
+    expect(getEslintLines(eslintConfigPath, chainedSharingFile)).toEqual(
+      expectedChained,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, chainedSharingFile)).toEqual(
+      expectedChained,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, chainedSharingFile)).toEqual(
+      expectedChained,
+    );
+
+    // 2. Protection[] reduce accumulator vs element & forEach (#2) across Oxlint, ESLint, Biome JS
+    const reduceFile = join(tempDir, 'pr6-r2-reduce-protection.ts');
+    writeFileSync(
+      reduceFile,
+      `export function onEdit(sheet: any) {
+  sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE).reduce(
+    (book: any, protection: any) => {
+      book.addEditor('bad@example.com');
+      protection.addEditor('ok@example.com');
+      return book;
+    },
+    SpreadsheetApp.getActiveSpreadsheet(),
+  );
+  sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach((p: any) => {
+    p.addEditor('ok@example.com');
+  });
+}
+`,
+      'utf8',
+    );
+    const expectedReduce = [4];
+    expect(getOxlintLines(oxlintConfigPath, reduceFile)).toEqual(
+      expectedReduce,
+    );
+    expect(getEslintLines(eslintConfigPath, reduceFile)).toEqual(
+      expectedReduce,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, reduceFile)).toEqual(
+      expectedReduce,
+    );
+
+    // 3. Type-only declarations must not shadow runtime globals/services (#3) across Oxlint, ESLint, Biome JS
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+    const typeShadowOxCfg = join(tempDir, 'oxlint.type-shadow.json');
+    writeFileSync(
+      typeShadowOxCfg,
+      JSON.stringify({
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: {
+          [`${PLUGIN_NAME}/no-unsupported-globals`]: 'error',
+          [`${PLUGIN_NAME}/no-top-level-side-effects`]: 'warn',
+          [`${PLUGIN_NAME}/no-container-bound-api`]: 'error',
+        },
+      }),
+      'utf8',
+    );
+    const typeShadowEsCfg = join(tempDir, 'eslint.type-shadow.config.mjs');
+    writeFileSync(
+      typeShadowEsCfg,
+      `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: {
+      '${PLUGIN_NAME}/no-unsupported-globals': 'error',
+      '${PLUGIN_NAME}/no-top-level-side-effects': 'warn',
+      '${PLUGIN_NAME}/no-container-bound-api': 'error',
+    },
+  },
+];
+`,
+      'utf8',
+    );
+    const typeShadowBiomeJsCfg = join(tempDir, 'biome.type-shadow.js.json');
+    writeFileSync(
+      typeShadowBiomeJsCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(ROOT, 'dist', 'biome', 'js', 'no-unsupported-globals.js'),
+          resolve(ROOT, 'dist', 'biome', 'js', 'no-top-level-side-effects.js'),
+          resolve(ROOT, 'dist', 'biome', 'js', 'no-container-bound-api.js'),
+        ],
+      }),
+      'utf8',
+    );
+    const typeShadowFile = join(tempDir, 'pr6-r2-type-shadow.ts');
+    writeFileSync(
+      typeShadowFile,
+      `import type { fetch } from './fake';
+type SpreadsheetApp = {};
+interface URL { href: string }
+type PropertiesService = {};
+const PropertiesService = { getScriptProperties: () => null };
+const shadowedTopLevel = PropertiesService.getScriptProperties();
+export function check(a: fetch, b: SpreadsheetApp, c: URL, d: PropertiesService) {
+  fetch('https://example.com');
+  SpreadsheetApp['getUi']();
+  SpreadsheetApp.getUi();
+  const parsed = new URL('https://example.com');
+  return [shadowedTopLevel, a, b, c, d, parsed];
+}
+`,
+      'utf8',
+    );
+    const expectedTypeShadow = [8, 9, 10, 11];
+    expect(getOxlintLines(typeShadowOxCfg, typeShadowFile)).toEqual(
+      expectedTypeShadow,
+    );
+    expect(getEslintLines(typeShadowEsCfg, typeShadowFile)).toEqual(
+      expectedTypeShadow,
+    );
+    expect(getBiomeLines(typeShadowBiomeJsCfg, typeShadowFile)).toEqual(
+      expectedTypeShadow,
+    );
+
+    // 4. User-identity message accuracy (A1): distinguishes trigger creator vs acting user across engines
+    const msgCheckFile = join(tempDir, 'pr6-r2-identity-msg.ts');
+    writeFileSync(
+      msgCheckFile,
+      `export function onOpen() {
+  return Session.getEffectiveUser().getEmail();
+}
+`,
+      'utf8',
+    );
+    const idBiomeJsMsgCfg = join(tempDir, 'biome.id-msg.js.json');
+    writeFileSync(
+      idBiomeJsMsgCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'js',
+            'no-simple-trigger-user-identity.js',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+    const idBiomeGritMsgCfg = join(tempDir, 'biome.id-msg.grit.json');
+    writeFileSync(
+      idBiomeGritMsgCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'rules',
+            'no-simple-trigger-user-identity.grit',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+    const idOxMsgCfg = join(tempDir, 'oxlint.id-msg.json');
+    writeFileSync(
+      idOxMsgCfg,
+      JSON.stringify({
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: { [`${PLUGIN_NAME}/no-simple-trigger-user-identity`]: 'warn' },
+      }),
+      'utf8',
+    );
+
+    const oxMsgRes = runCommand(
+      OXLINT_BIN,
+      ['-c', idOxMsgCfg, msgCheckFile],
+      ROOT,
+    );
+    expect(oxMsgRes.output).toContain(
+      "returns the trigger creator's executing account",
+    );
+    const biomeJsMsgRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        idBiomeJsMsgCfg,
+        '--reporter=rdjson',
+        msgCheckFile,
+      ],
+      ROOT,
+    );
+    expect(biomeJsMsgRes.output).toContain(
+      "returns the trigger creator's executing account",
+    );
+    const biomeGritMsgRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        idBiomeGritMsgCfg,
+        '--reporter=rdjson',
+        msgCheckFile,
+      ],
+      ROOT,
+    );
+    expect(biomeGritMsgRes.output).toContain(
+      "returns the trigger creator's executing account",
+    );
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
     const PLAYGROUND_CORE_RULES = [
       'no-unsupported-globals',

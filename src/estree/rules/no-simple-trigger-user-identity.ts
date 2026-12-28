@@ -11,6 +11,7 @@ import {
 import {
   type AstNode,
   isShadowedInScope,
+  isValueScopeVariable,
   type RuleContext,
   type RuleModule,
 } from '../types.js';
@@ -55,7 +56,11 @@ function isShadowedInsideTrigger(
       if (scopeBlock === triggerFnNode) {
         return false;
       }
-      if (scope.variables?.some((v) => v.name === paramName)) {
+      if (
+        scope.variables?.some(
+          (v) => v.name === paramName && isValueScopeVariable(v),
+        )
+      ) {
         return true;
       }
       scope = scope.upper ?? undefined;
@@ -133,11 +138,11 @@ export const noSimpleTriggerUserIdentity: RuleModule = {
     schema: [],
     messages: {
       unreliableSession:
-        "'Session.{{method}}()' inside simple trigger '{{trigger}}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger if reliable user identity is required.",
+        "'Session.{{method}}()' inside simple trigger '{{trigger}}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.",
       unreliableSessionIndirect:
-        "Calling '{{helper}}()' inside simple trigger '{{trigger}}' invokes 'Session.{{method}}()', which silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger instead.",
+        "Calling '{{helper}}()' inside simple trigger '{{trigger}}' invokes 'Session.{{method}}()', which silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.",
       unreliableEventUser:
-        "'{{param}}.user' inside simple trigger '{{trigger}}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger if reliable user identity is required.",
+        "'{{param}}.user' inside simple trigger '{{trigger}}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.",
     },
   },
   create(context) {

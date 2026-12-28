@@ -175,17 +175,57 @@ export function collectBiomeHelperCalls(
 
 const MAX_PROTECTION_BINDING_DEPTH = 4;
 
-function isProtectionCallbackFn(
+const PROTECTION_ELEMENT_FIRST_PARAM_METHODS = new Set<string>([
+  'forEach',
+  'map',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'some',
+  'every',
+  'flatMap',
+]);
+
+function containsBindingName(
+  pattern: AnyJsAstNode | undefined,
+  name: string,
+): boolean {
+  if (!pattern) return false;
+  if (pattern.kind === 'JS_IDENTIFIER_BINDING') {
+    return pattern.nameToken === name;
+  }
+  for (const child of pattern.children()) {
+    if (containsBindingName(child, name)) return true;
+  }
+  return false;
+}
+
+function isProtectionCallbackParam(
   fnNode: AnyJsAstNode,
+  paramIndex: number,
   model: SemanticModel,
   depth: number,
 ): boolean {
+  if (paramIndex < 0) return false;
   const argList = skipParenthesizedParents(fnNode);
   if (argList?.kind !== 'JS_CALL_ARGUMENT_LIST') return false;
   const callArgs = argList.parent;
   if (callArgs?.kind !== 'JS_CALL_ARGUMENTS') return false;
   const callExpr = callArgs.parent;
   if (callExpr?.kind !== 'JS_CALL_EXPRESSION') return false;
+
+  // Ensure fnNode is the first argument (the callback), not initialValue / thisArg
+  const firstArg = unwrapParenthesized(callExpr.arguments?.args[0]);
+  if (
+    !firstArg ||
+    firstArg.kind !== fnNode.kind ||
+    firstArg.text !== fnNode.text
+  ) {
+    return false;
+  }
+
   const callee = unwrapParenthesized(callExpr.callee);
   if (
     callee?.kind !== 'JS_STATIC_MEMBER_EXPRESSION' &&
@@ -193,7 +233,26 @@ function isProtectionCallbackFn(
   ) {
     return false;
   }
-  return isProtectionDerivedExpr(callee.object, model, depth);
+  const methodName = getMemberPropertyName(callee);
+  if (methodName === null) return false;
+  if (!isProtectionDerivedExpr(callee.object, model, depth)) return false;
+
+  if (PROTECTION_ELEMENT_FIRST_PARAM_METHODS.has(methodName)) {
+    return paramIndex === 0;
+  }
+  if (methodName === 'reduce' || methodName === 'reduceRight') {
+    if (paramIndex === 1) return true;
+    if (paramIndex === 0) {
+      const args = callExpr.arguments?.args ?? [];
+      if (args.length < 2) return true;
+      return isProtectionDerivedExpr(args[1], model, depth);
+    }
+    return false;
+  }
+  if (methodName === 'sort') {
+    return paramIndex === 0 || paramIndex === 1;
+  }
+  return false;
 }
 
 function isProtectionDerivedBinding(
@@ -204,7 +263,8 @@ function isProtectionDerivedBinding(
   if (depth > MAX_PROTECTION_BINDING_DEPTH) return false;
 
   // 1. Check the declaration site (const p = ..., const [p] = ..., for (const p of ...), callback param)
-  let current: AnyJsAstNode | undefined = binding.syntax();
+  const bindingSyntax = binding.syntax();
+  let current: AnyJsAstNode | undefined = bindingSyntax;
   while (current?.parent) {
     const parent: AnyJsAstNode = current.parent;
     if (
@@ -234,7 +294,8 @@ function isProtectionDerivedBinding(
     }
 
     if (parent.kind === 'JS_ARROW_FUNCTION_EXPRESSION') {
-      if (isProtectionCallbackFn(parent, model, depth)) {
+      // Single paren-less arrow parameter `p => ...` is always paramIndex 0
+      if (isProtectionCallbackParam(parent, 0, model, depth)) {
         return true;
       }
       break;
@@ -245,11 +306,30 @@ function isProtectionDerivedBinding(
       const params = paramList?.parent;
       const fnExpr = params?.parent;
       if (
+        params?.kind === 'JS_PARAMETERS' &&
         (fnExpr?.kind === 'JS_ARROW_FUNCTION_EXPRESSION' ||
-          fnExpr?.kind === 'JS_FUNCTION_EXPRESSION') &&
-        isProtectionCallbackFn(fnExpr, model, depth)
+          fnExpr?.kind === 'JS_FUNCTION_EXPRESSION')
       ) {
-        return true;
+        const paramName =
+          bindingSyntax.kind === 'JS_IDENTIFIER_BINDING'
+            ? bindingSyntax.nameToken
+            : undefined;
+        let paramIndex = -1;
+        if (paramName) {
+          for (let i = 0; i < params.items.length; i++) {
+            const item = params.items[i];
+            if (
+              item.kind === 'JS_FORMAL_PARAMETER' &&
+              containsBindingName(item.binding, paramName)
+            ) {
+              paramIndex = i;
+              break;
+            }
+          }
+        }
+        if (isProtectionCallbackParam(fnExpr, paramIndex, model, depth)) {
+          return true;
+        }
       }
       break;
     }

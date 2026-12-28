@@ -228,7 +228,7 @@ export const noSimpleTriggerUserIdentity = defineRule({
         registerDiagnostic(
           hit.node,
           'information',
-          `'Session.${hit.method}()' inside simple trigger '${triggerName}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger if reliable user identity is required.`,
+          `'Session.${hit.method}()' inside simple trigger '${triggerName}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.`,
         );
       }
 
@@ -236,7 +236,7 @@ export const noSimpleTriggerUserIdentity = defineRule({
         registerDiagnostic(
           ref.node,
           'information',
-          `'${ref.param}.user' inside simple trigger '${triggerName}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger if reliable user identity is required.`,
+          `'${ref.param}.user' inside simple trigger '${triggerName}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.`,
         );
       }
 
@@ -248,7 +248,7 @@ export const noSimpleTriggerUserIdentity = defineRule({
           registerDiagnostic(
             call.callNode,
             'information',
-            `Calling '${call.name}()' inside simple trigger '${triggerName}' invokes 'Session.${indirect.method}()', which silently returns an empty email for external collaborators under AuthMode.LIMITED. Use Session.getTemporaryActiveUserKey() or an installable trigger instead.`,
+            `Calling '${call.name}()' inside simple trigger '${triggerName}' invokes 'Session.${indirect.method}()', which silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() or an explicit user-authorized flow when acting-user identity is required.`,
           );
         }
       }
