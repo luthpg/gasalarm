@@ -4,6 +4,7 @@ import {
   ARRAY_ITERATION_METHODS,
   BIOME_INFO_RULE_NAMES,
   CONTAINER_BOUND_APIS,
+  GAS_RUN_BUILDER_METHODS,
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
@@ -626,7 +627,74 @@ ${containerBoundBranches}
 `;
 writeRule('no-container-bound-api', containerBoundApiGrit);
 
-// Biome recommended preset rules (9 shared recommended rules + 1 Biome info rule; excludes opt-in no-container-bound-api)
+// 12. no-illegal-gas-run-args (opt-in client-side rule)
+const gasRunBuilderOr = GAS_RUN_BUILDER_METHODS.map((m) => `\`${m}\``).join(
+  ', ',
+);
+const illegalGasRunArgsGrit = `
+language js(typescript);
+
+pattern is_gas_run_receiver() {
+  or {
+    \`google.script.run\`,
+    \`window.google.script.run\`,
+    \`globalThis.google.script.run\`,
+    JsCallExpression(callee = JsStaticMemberExpression(object = is_gas_run_receiver(), member = or { ${gasRunBuilderOr} }))
+  }
+}
+
+pattern is_terminal_gas_run_call() {
+  JsCallExpression(
+    callee = JsStaticMemberExpression(object = is_gas_run_receiver(), member = $m)
+  ) where {
+    not $m <: or { ${gasRunBuilderOr} }
+  }
+}
+
+pattern gas_run_arg_barrier() {
+  or {
+    JsCallExpression(),
+    JsStaticMemberExpression(),
+    JsComputedMemberExpression(),
+    JsComputedMemberName(),
+    JsFunctionExpression(),
+    JsArrowFunctionExpression(),
+    JsMethodObjectMember(),
+    JsGetterObjectMember(),
+    JsSetterObjectMember(),
+    JsFunctionDeclaration(),
+    JsTemplateExpression(),
+    JsBinaryExpression(),
+    JsUnaryExpression()
+  }
+}
+
+or {
+  JsNewExpression(callee = or { \`Date\`, \`window.Date\`, \`globalThis.Date\` }) as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.",
+      severity = "error"
+    )
+  },
+  or {
+    JsFunctionExpression(),
+    JsArrowFunctionExpression(),
+    JsMethodObjectMember()
+  } as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a function or method to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Only plain JSON-compatible values (excluding Date, functions, and circular references) can be sent; use '.withSuccessHandler()' / '.withFailureHandler()' for callbacks.",
+      severity = "error"
+    )
+  }
+}
+`;
+writeRule('no-illegal-gas-run-args', illegalGasRunArgsGrit);
+
+// Biome recommended preset rules (9 shared recommended rules + 1 Biome info rule; excludes opt-in no-container-bound-api and no-illegal-gas-run-args)
 const biomeRecommendedRules = [
   ...RECOMMENDED_RULE_NAMES,
   ...BIOME_INFO_RULE_NAMES,

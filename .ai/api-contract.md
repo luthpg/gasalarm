@@ -20,11 +20,11 @@
 - **型**: `AstNode`, `RuleContext`, `RuleModule`
 - **名前空間**: `spec`（`src/spec.ts` の全エクスポート）
 - **定数**:
-  - `rules: Record<string, RuleModule>` — 11 ルールのマップ
-  - `recommendedRules: Record<string, 'error' | 'warn'>` — `RECOMMENDED_RULE_NAMES`（9 ルール）の推奨設定（`no-simple-trigger-user-identity` と `no-container-bound-api` は ESTree ではオプトインのため非含有）
+  - `rules: Record<string, RuleModule>` — 12 ルールのマップ
+  - `recommendedRules: Record<string, 'error' | 'warn'>` — `RECOMMENDED_RULE_NAMES`（9 ルール）の推奨設定（`no-simple-trigger-user-identity`, `no-container-bound-api`, `no-illegal-gas-run-args` は ESTree ではオプトインのため非含有）
   - `plugin`（および `default`）— `{ meta: { name: 'gasalarm' }, rules, configs: { recommended: { rules: recommendedRules } } }`（`meta.version` はハードコードしない）
 
-## 3. ルール一覧（計 11 ルール）
+## 3. ルール一覧（計 12 ルール）
 
 | Rule ID | 種別 | 既定重要度（`recommended`） | 主な検出対象 |
 | :--- | :--- | :--- | :--- |
@@ -39,6 +39,7 @@
 | `gasalarm/no-simple-trigger-restricted-api` | `problem` | `error` | シンプルトリガー 3 種（`onOpen`, `onEdit`, `onSelectionChange`）内の `AuthMode.LIMITED` 制限・機能不全 API（ESTree / Biome JS は同一ファイル内ヘルパー間接呼び出し追跡および `Protection` 由来 `addEditor` 等除外に対応） |
 | `gasalarm/no-simple-trigger-user-identity` | `suggestion` | Biome: `info` / ESTree: オプトイン | シンプルトリガー 3 種内の `Session.getActiveUser()` / `Session.getEffectiveUser()`（間接呼び出し追跡対応）および `<e>.user` 参照（外部共同編集者でサイレント空文字となる罠の通知） |
 | `gasalarm/no-container-bound-api` | `problem` | オプトイン | スタンドアロン GAS 非互換のコンテナバインド専用 API（`CONTAINER_BOUND_APIS`） |
+| `gasalarm/no-illegal-gas-run-args` | `problem` | オプトイン | クライアント側 `google.script.run` 終端 RPC 呼び出し引数での `new Date()`（トップレベル／ネスト）・関数式・アロー関数・メソッド記法（`GAS_RUN_BUILDER_METHODS` や `.toISOString()` / 配列コールバック等は除外） |
 
 ## 4. `src/spec.ts` 公開データ
 
@@ -53,9 +54,10 @@
 - `SIMPLE_TRIGGER_RESTRICTED_SERVICES`, `SIMPLE_TRIGGER_RESTRICTED_SERVICE_SET`
 - `SIMPLE_TRIGGER_RESTRICTED_METHODS`, `SIMPLE_TRIGGER_RESTRICTED_METHOD_MAP`, `SimpleTriggerRestrictedMethodSpec`
 - `SIMPLE_TRIGGER_RESTRICTED_UI_METHODS`, `SIMPLE_TRIGGER_RESTRICTED_UI_METHOD_SET`
-- `SIMPLE_TRIGGER_SHARING_METHODS`, `SIMPLE_TRIGGER_SHARING_METHOD_SET`, `PROTECTION_COLLIDING_SHARING_METHODS`, `PROTECTION_COLLIDING_SHARING_METHOD_SET`
+- `SIMPLE_TRIGGER_SHARING_METHODS`, `SIMPLE_TRIGGER_SHARING_METHOD_SET`, `PROTECTION_COLLIDING_SHARING_METHODS`, `PROTECTION_COLLIDING_SHARING_METHOD_SET`, `PROTECTION_CHAINABLE_METHODS`, `PROTECTION_CHAINABLE_METHOD_SET`
 - `SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS`, `SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET`
 - `CONTAINER_BOUND_APIS`, `CONTAINER_BOUND_API_MAP`, `ContainerBoundApiSpec`
+- `GAS_RUN_BUILDER_METHODS`, `GAS_RUN_BUILDER_METHOD_SET`
 
 ## 5. 非推奨・破壊的変更ポリシー
 

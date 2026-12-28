@@ -50,17 +50,23 @@ export interface RuleModule {
   create(context: RuleContext): Record<string, (node: AstNode) => void>;
 }
 
-function isTypeOnlyImportDef(def: ScopeDefinition): boolean {
-  return (
+function isTypeOnlyOrAmbientDef(def: ScopeDefinition): boolean {
+  if (
     def.type === 'ImportBinding' &&
     (def.node?.importKind === 'type' || def.parent?.importKind === 'type')
-  );
+  ) {
+    return true;
+  }
+  if (def.node?.declare === true || def.parent?.declare === true) {
+    return true;
+  }
+  return false;
 }
 
 /**
  * Returns true if a scope variable represents a runtime value binding rather
- * than a TypeScript type-only declaration (`type`, `interface`, `import type`,
- * or generic type parameter).
+ * than a TypeScript type-only or ambient declaration (`type`, `interface`,
+ * `import type`, `declare const/function/...`, or generic type parameter).
  */
 export function isValueScopeVariable(variable: ScopeVariable): boolean {
   if (variable.isValueVariable === false) {
@@ -68,7 +74,8 @@ export function isValueScopeVariable(variable: ScopeVariable): boolean {
   }
   if (Array.isArray(variable.defs) && variable.defs.length > 0) {
     return variable.defs.some(
-      (def) => def.isVariableDefinition !== false && !isTypeOnlyImportDef(def),
+      (def) =>
+        def.isVariableDefinition !== false && !isTypeOnlyOrAmbientDef(def),
     );
   }
   return true;

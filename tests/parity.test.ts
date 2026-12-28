@@ -1757,6 +1757,152 @@ export function check(a: fetch, b: SpreadsheetApp, c: URL, d: PropertiesService)
     expect(biomeGritMsgRes.output).toContain('application-verified identity');
   });
 
+  it('detects opt-in illegal google.script.run arguments across all 4 engines and respects shadowing, bracket notation, and expression semantics in ESTree and Biome JS', () => {
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+
+    const gasRunOxCfg = join(tempDir, 'oxlint.gas-run.json');
+    writeFileSync(
+      gasRunOxCfg,
+      JSON.stringify({
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: { [`${PLUGIN_NAME}/no-illegal-gas-run-args`]: 'error' },
+      }),
+      'utf8',
+    );
+    const gasRunEsCfg = join(tempDir, 'eslint.gas-run.config.mjs');
+    writeFileSync(
+      gasRunEsCfg,
+      `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: { '${PLUGIN_NAME}/no-illegal-gas-run-args': 'error' },
+  },
+];
+`,
+      'utf8',
+    );
+    const gasRunBiomeJsCfg = join(tempDir, 'biome.gas-run.js.json');
+    writeFileSync(
+      gasRunBiomeJsCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(ROOT, 'dist', 'biome', 'js', 'no-illegal-gas-run-args.js'),
+        ],
+      }),
+      'utf8',
+    );
+    const gasRunBiomeGritCfg = join(tempDir, 'biome.gas-run.grit.json');
+    writeFileSync(
+      gasRunBiomeGritCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          resolve(
+            ROOT,
+            'dist',
+            'biome',
+            'rules',
+            'no-illegal-gas-run-args.grit',
+          ),
+        ],
+      }),
+      'utf8',
+    );
+
+    // 1. 4-engine parity cases (Oxlint, ESLint, Biome JS, Biome GritQL)
+    const gasRunFourFile = join(tempDir, 'gas-run-four-engine.ts');
+    writeFileSync(
+      gasRunFourFile,
+      `declare const google: any;
+export function clientCalls(cond: boolean, items: number[]) {
+  google.script.run.save(new Date());
+  google.script.run.save(new window.Date());
+  google.script.run.save(new globalThis.Date());
+  google.script.run.save(() => 'bad');
+  google.script.run.save(function named() { return 1; });
+  window.google.script.run.withSuccessHandler(() => {}).withFailureHandler(function () {}).withUserObject({ d: new Date(), cb: () => {} }).submit({
+    okIso: new Date().toISOString(),
+    okTime: new Date().getTime(),
+    okStr: String(new Date()),
+    okPlus: +new Date(),
+    okDiff: new Date().valueOf() - 0,
+    okMap: items.map((x) => x * 2),
+    okComputedKey: { [new Date().toISOString()]: 'ok' },
+    okGetter: { get ts() { return new Date(); } },
+    badNestedDate: new Date(),
+    badArrow: () => new Date(),
+    badMethod() { return 1; },
+    badWrapped: (new Date()) as unknown,
+    badCond: cond ? new Date() : null,
+    badLogical: cond || new Date(),
+    badArray: [1, new Date()],
+    badSpread: [...[new Date()]],
+  });
+  globalThis.google.script.run.withUserObject({ d: new Date() }).ping('ok', 42, { a: [1, null, true] });
+}
+`,
+      'utf8',
+    );
+    const expectedFour = [3, 4, 5, 6, 7, 17, 18, 19, 20, 21, 22, 23, 24];
+    expect(getOxlintLines(gasRunOxCfg, gasRunFourFile)).toEqual(expectedFour);
+    expect(getEslintLines(gasRunEsCfg, gasRunFourFile)).toEqual(expectedFour);
+    expect(getBiomeLines(gasRunBiomeJsCfg, gasRunFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getBiomeLines(gasRunBiomeGritCfg, gasRunFourFile)).toEqual(
+      expectedFour,
+    );
+
+    // 2. 3-engine semantic & expression edge cases (Oxlint, ESLint, Biome JS)
+    const gasRunSemanticFile = join(tempDir, 'gas-run-semantic.ts');
+    writeFileSync(
+      gasRunSemanticFile,
+      `type google = unknown;
+type Date = string;
+export function semanticCases(a: google, b: Date) {
+  google.script.run['save'](new Date());
+  google['script']['run'].withSuccessHandler(() => {})['submit'](() => {});
+  google.script.run.save(new Date() ? 'ok' : 'also-ok');
+  google.script.run.save(new Date() && 'ok');
+  google.script.run.save((new Date(), 'ok'));
+  google.script.run.save(('ok', new Date()));
+  return [a, b];
+}
+export function shadowedGoogle(google: any) {
+  google.script.run.save(new Date(), () => {});
+}
+export function shadowedDate(Date: new () => unknown) {
+  google.script.run.save(new Date(), () => {});
+}
+`,
+      'utf8',
+    );
+    const expectedSemantic = [4, 5, 9, 16];
+    expect(getOxlintLines(gasRunOxCfg, gasRunSemanticFile)).toEqual(
+      expectedSemantic,
+    );
+    expect(getEslintLines(gasRunEsCfg, gasRunSemanticFile)).toEqual(
+      expectedSemantic,
+    );
+    expect(getBiomeLines(gasRunBiomeJsCfg, gasRunSemanticFile)).toEqual(
+      expectedSemantic,
+    );
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
     const PLAYGROUND_CORE_RULES = [
       'no-unsupported-globals',

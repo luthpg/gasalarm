@@ -14,9 +14,10 @@ const TYPE_ONLY_DECLARATION_KINDS = new Set<JsDeclarationKind>([
 ]);
 
 /**
- * Checks whether an identifier reference is shadowed by a value binding in scope.
- * Type-only bindings (`type`, `interface`, `import type`, generic parameters)
- * do not shadow runtime global values.
+ * Checks whether an identifier reference is shadowed by a runtime value binding
+ * in scope. Type-only bindings (`type`, `interface`, `import type`, generic
+ * parameters) and ambient declarations (`declare const/function/...`) do not
+ * shadow runtime global values.
  */
 export function isValueShadowed(
   model: SemanticModel,
@@ -24,7 +25,15 @@ export function isValueShadowed(
 ): boolean {
   const binding = model.binding(ref);
   if (!binding) return false;
-  return !TYPE_ONLY_DECLARATION_KINDS.has(binding.declarationKind());
+  if (TYPE_ONLY_DECLARATION_KINDS.has(binding.declarationKind())) {
+    return false;
+  }
+  for (const ancestor of binding.syntax().ancestors()) {
+    if (ancestor.kind === 'TS_DECLARE_STATEMENT') {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
