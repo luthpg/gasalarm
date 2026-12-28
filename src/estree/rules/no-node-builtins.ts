@@ -14,6 +14,22 @@ function getStringLiteralValue(node: AstNode | undefined): string | null {
   if (node.type === 'Literal' && typeof node.value === 'string') {
     return node.value;
   }
+  if (node.type === 'TemplateLiteral') {
+    const expressions = node.expressions;
+    const quasis = node.quasis;
+    if (
+      Array.isArray(expressions) &&
+      expressions.length === 0 &&
+      Array.isArray(quasis) &&
+      quasis.length === 1
+    ) {
+      const quasi = quasis[0] as AstNode | undefined;
+      const value = quasi?.value as { cooked?: unknown } | undefined;
+      if (typeof value?.cooked === 'string') {
+        return value.cooked;
+      }
+    }
+  }
   return null;
 }
 

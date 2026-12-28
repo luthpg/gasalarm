@@ -742,6 +742,66 @@ export default [
     }
   });
 
+  it('detects untagged no-substitution template literals in require() and import() across Oxlint, ESLint, and Biome JS', () => {
+    expect(decodeJsStringLiteral('\\u0066s', { template: true })).toBe('fs');
+    expect(decodeJsStringLiteral('\\146s', { template: true })).toBeNull();
+    expect(decodeJsStringLiteral('\\08', { template: true })).toBeNull();
+    expect(decodeJsStringLiteral('\\0', { template: true })).toBe('\u0000');
+
+    const tplFile = join(tempDir, 'template-specifiers.ts');
+    writeFileSync(
+      tplFile,
+      `export function templateSpecifiers(x: string) {
+  const a = require(\`node:fs\`);
+  const b = require(\`fs\`);
+  const c = import(\`node:fs\`);
+  const d = import(\`fs\`);
+  const e = require((\`fs\`));
+  const f = require(\`\\u0066s\`);
+  const g = import(\`node:\\u{66}s\`);
+  const h = require(\`fs/\${x}\`);
+  const i = require(String.raw\`fs\`);
+  return [a, b, c, d, e, f, g, h, i];
+}
+`,
+      'utf8',
+    );
+    const expectedTplLines = [2, 3, 4, 5, 6, 7, 8];
+    expect(getOxlintLines(oxlintConfigPath, tplFile)).toEqual(expectedTplLines);
+    expect(getEslintLines(eslintConfigPath, tplFile)).toEqual(expectedTplLines);
+    expect(getBiomeLines(biomeJsConfigPath, tplFile)).toEqual(expectedTplLines);
+
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        '--max-diagnostics=100',
+        tplFile,
+      ],
+      ROOT,
+    );
+    const jsonStart = biomeRes.stdout.indexOf('{');
+    const parsed = JSON.parse(biomeRes.stdout.slice(jsonStart)) as {
+      diagnostics: Array<{ code?: { value?: string }; message: string }>;
+    };
+    const messages = parsed.diagnostics
+      .filter((d) => d.code?.value === 'plugin')
+      .map((d) => d.message);
+    expect(messages).toContain(
+      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    expect(messages).toContain(
+      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    for (const msg of messages) {
+      expect(msg).not.toContain('\\u0066');
+      expect(msg).not.toContain('\\u{66}');
+    }
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
     it('Oxlint overrides allow browser APIs in src/client and catch GAS violations in src/server', () => {
       const okRes = runCommand(

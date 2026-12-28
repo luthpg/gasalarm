@@ -96,11 +96,15 @@ function parseHexRange(inner: string, start: number, end: number): number {
 }
 
 /**
- * Safely decodes ECMAScript escape sequences inside a single/double-quoted
- * string literal without evaluating code. Returns `null` on malformed escapes.
+ * Safely decodes ECMAScript escape sequences inside a string or template
+ * literal without evaluating code. Returns `null` on malformed escapes.
  */
-export function decodeJsStringLiteral(inner: string): string | null {
-  if (!inner.includes('\\')) {
+export function decodeJsStringLiteral(
+  inner: string,
+  options?: { readonly template?: boolean },
+): string | null {
+  const isTemplate = options?.template === true;
+  if (!inner.includes('\\') && (!isTemplate || !inner.includes('\r'))) {
     return inner;
   }
 
@@ -108,6 +112,13 @@ export function decodeJsStringLiteral(inner: string): string | null {
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i];
     if (ch !== '\\') {
+      if (isTemplate && ch === '\r') {
+        if (inner[i + 1] === '\n') {
+          i += 1;
+        }
+        result += '\n';
+        continue;
+      }
       result += ch;
       continue;
     }
@@ -134,8 +145,20 @@ export function decodeJsStringLiteral(inner: string): string | null {
       continue;
     }
 
-    // \0 and Annex B LegacyOctalEscapeSequence (0..3: up to 3 octal digits, 4..7: up to 2)
-    if (next >= '0' && next <= '7') {
+    if (isTemplate) {
+      if (next === '0') {
+        const afterZero = inner[i + 1];
+        if (afterZero !== undefined && afterZero >= '0' && afterZero <= '9') {
+          return null;
+        }
+        result += '\0';
+        continue;
+      }
+      if (next >= '1' && next <= '9') {
+        return null;
+      }
+    } else if (next >= '0' && next <= '7') {
+      // \0 and Annex B LegacyOctalEscapeSequence (0..3: up to 3 octal digits, 4..7: up to 2)
       const maxLen = next <= '3' ? 3 : 2;
       let end = i + 1;
       while (
@@ -184,7 +207,7 @@ export function decodeJsStringLiteral(inner: string): string | null {
       continue;
     }
 
-    // NonEscapeCharacter (including Annex B NonOctalDecimalEscapeSequence \8, \9)
+    // NonEscapeCharacter (including Annex B NonOctalDecimalEscapeSequence \8, \9 in strings)
     result += next;
   }
 
@@ -192,14 +215,31 @@ export function decodeJsStringLiteral(inner: string): string | null {
 }
 
 /**
- * Extracts and decodes the string content from a JS string literal or module
- * source node (ignoring enclosing parenthesized expressions).
+ * Extracts and decodes the string content from a JS string literal, module
+ * source, or untagged no-substitution template literal (ignoring enclosing
+ * parenthesized expressions).
  */
 export function getStringLiteralText(
   node: AnyJsAstNode | undefined,
 ): string | null {
   const unwrapped = unwrapParenthesized(node);
   if (!unwrapped) return null;
+
+  if (unwrapped.kind === 'JS_TEMPLATE_EXPRESSION') {
+    if (unwrapped.tag !== undefined) return null;
+    let raw = '';
+    for (const element of unwrapped.elements) {
+      if (
+        element.kind !== 'JS_TEMPLATE_CHUNK_ELEMENT' ||
+        element.templateChunkToken === undefined
+      ) {
+        return null;
+      }
+      raw += element.templateChunkToken;
+    }
+    return decodeJsStringLiteral(raw, { template: true });
+  }
+
   let raw: string | undefined;
   if (
     unwrapped.kind === 'JS_STRING_LITERAL_EXPRESSION' ||
