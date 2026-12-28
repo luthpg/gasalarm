@@ -15,8 +15,8 @@ Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance an
 | `gasalarm/no-async-trigger` | `error` | Disallows `async` on GAS entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, etc.) |
 | `gasalarm/no-api-in-loop` | `warn` | Warns on `getValue()` / `setValue()` / `appendRow()` etc. inside loops and array iteration callbacks |
 
-> **Note (Biome GritQL plugins):** Because GritQL operates on syntax trees without full lexical scope resolution, Biome rules have a few known limitations compared to Oxlint/ESLint:
-> - `no-unsupported-globals` cannot detect local shadowing (e.g., a function parameter named `fetch`) or aliased bare identifier references (e.g., `const E = TextEncoder`). Oxlint and ESLint handle both automatically.
+> **Note (Biome GritQL fallback / Biome 2.0–2.5):** On Biome 2.6+, `@ciderjs/gasalarm/presets/recommended` uses **JavaScript plugins** (`dist/biome/js/*.js`) with full lexical scope resolution and CST-accurate `type`-only import/export exclusion — matching Oxlint and ESLint. If you use the GritQL fallback (`@ciderjs/gasalarm/presets/recommended-grit`, `*-grit`, or Biome 2.0–2.5 `.grit` files), GritQL has two known syntax-only limitations:
+> - `no-unsupported-globals` cannot detect local shadowing (e.g., a function parameter named `fetch`) or aliased bare identifier references (e.g., `const E = TextEncoder`).
 > - `no-node-builtins` excludes inline type-only specifiers via text patterns, so uncommon forms such as comments between `{` and `type` (e.g., `import { /* comment */ type Stats }`) or aliasing a value export literally named `type` (e.g., `import { type as osType } from 'node:os'`) are not distinguished from standard syntax.
 
 ## Installation
@@ -72,7 +72,7 @@ export default defineConfig({
 
 #### Biome 2.6+ (Recommended)
 
-Enable the recommended preset via `biome-manifest.json`, optionally scoped to GAS server directories with `includes`:
+Enable the recommended preset via `biome-manifest.json` (uses Biome JavaScript plugins by default), optionally scoped to GAS server directories with `includes`:
 
 ```json
 {
@@ -85,7 +85,7 @@ Enable the recommended preset via `biome-manifest.json`, optionally scoped to GA
 }
 ```
 
-Or enable individual rules (`"@ciderjs/gasalarm/no-unsupported-globals"`, etc.), or extend the preset config (`"extends": ["@ciderjs/gasalarm/biome"]`).
+Or enable individual rules (`"@ciderjs/gasalarm/no-unsupported-globals"`, etc.). If you prefer the GritQL implementation (for example, as a fallback from Biome JS plugins while in Developer Preview), use `@ciderjs/gasalarm/presets/recommended-grit`, individual `<rule>-grit` entries, or `"extends": ["@ciderjs/gasalarm/biome"]`.
 
 #### Biome 2.0 – 2.5
 

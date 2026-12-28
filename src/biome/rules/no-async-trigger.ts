@@ -1,0 +1,47 @@
+import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
+import { GAS_TRIGGER_SET } from '../../spec.js';
+
+export const noAsyncTrigger = defineRule({
+  query: ast(
+    'JS_FUNCTION_DECLARATION',
+    'JS_FUNCTION_EXPORT_DEFAULT_DECLARATION',
+    'JS_VARIABLE_DECLARATOR',
+  ),
+  run(node) {
+    if (
+      node.kind === 'JS_FUNCTION_DECLARATION' ||
+      node.kind === 'JS_FUNCTION_EXPORT_DEFAULT_DECLARATION'
+    ) {
+      if (node.asyncToken === undefined) return;
+      const id = node.id;
+      if (id?.kind !== 'JS_IDENTIFIER_BINDING' || !id.nameToken) return;
+      if (!GAS_TRIGGER_SET.has(id.nameToken)) return;
+
+      registerDiagnostic(
+        node,
+        'error',
+        `GAS entrypoint '${id.nameToken}' must not be async. Google Apps Script invokes triggers and doGet/doPost synchronously and ignores returned Promises.`,
+      );
+      return;
+    }
+
+    if (node.kind === 'JS_VARIABLE_DECLARATOR') {
+      const id = node.id;
+      if (id?.kind !== 'JS_IDENTIFIER_BINDING' || !id.nameToken) return;
+      if (!GAS_TRIGGER_SET.has(id.nameToken)) return;
+
+      const init = node.initializer?.expression;
+      if (
+        (init?.kind === 'JS_ARROW_FUNCTION_EXPRESSION' ||
+          init?.kind === 'JS_FUNCTION_EXPRESSION') &&
+        init.asyncToken !== undefined
+      ) {
+        registerDiagnostic(
+          init,
+          'error',
+          `GAS entrypoint '${id.nameToken}' must not be async. Google Apps Script invokes triggers and doGet/doPost synchronously and ignores returned Promises.`,
+        );
+      }
+    }
+  },
+});

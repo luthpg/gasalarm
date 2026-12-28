@@ -15,14 +15,19 @@ const RULES: SyncRule[] = [
     id: 'public-api',
     severity: 'REQUIRED',
     match: (f) =>
-      f === 'package.json' || f === 'src/index.ts' || f === 'src/spec.ts',
+      f === 'package.json' ||
+      f === 'biome-manifest.json' ||
+      f === 'src/index.ts' ||
+      f === 'src/spec.ts',
     targets: ['README.md', '.ai/api-contract.md', '.ai/invariants.md'],
   },
   {
     id: 'core-impl',
     severity: 'RECOMMENDED',
     match: (f) =>
-      f.startsWith('src/estree/') || f === 'scripts/generate-biome-plugins.ts',
+      f.startsWith('src/estree/') ||
+      f.startsWith('src/biome/') ||
+      f === 'scripts/generate-biome-plugins.ts',
     targets: ['.ai/architecture.md', '.ai/patterns.md'],
   },
   {

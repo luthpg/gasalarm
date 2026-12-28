@@ -271,14 +271,22 @@ writeFileSync(
 );
 
 // Biome 2.6+ package manifest (`biome-manifest.json`)
+// Default rules and `recommended` preset use Biome JS plugins (`dist/biome/js/*.js`).
+// GritQL plugins (`dist/biome/rules/*.grit`) remain exposed as `*-grit` fallback entries.
 const manifest = {
   version: 1,
   plugins: {
-    rules: RULE_NAMES.map((name) => ({
-      [name]: `./dist/biome/rules/${name}.grit`,
-    })),
+    rules: [
+      ...RULE_NAMES.map((name) => ({
+        [name]: `./dist/biome/js/${name}.js`,
+      })),
+      ...RULE_NAMES.map((name) => ({
+        [`${name}-grit`]: `./dist/biome/rules/${name}.grit`,
+      })),
+    ],
     presets: {
       recommended: [...RULE_NAMES],
+      'recommended-grit': RULE_NAMES.map((name) => `${name}-grit`),
     },
   },
   configs: [
@@ -294,5 +302,5 @@ writeFileSync(
 );
 
 console.log(
-  `Generated ${RULE_NAMES.length} Biome GritQL plugins, preset.json, and biome-manifest.json`,
+  `Generated ${RULE_NAMES.length} Biome GritQL plugins, preset.json, and dual JS/GritQL biome-manifest.json`,
 );
