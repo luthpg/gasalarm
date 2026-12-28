@@ -99,7 +99,7 @@ function parseHexRange(inner: string, start: number, end: number): number {
  * Safely decodes ECMAScript escape sequences inside a single/double-quoted
  * string literal without evaluating code. Returns `null` on malformed escapes.
  */
-function decodeJsStringLiteral(inner: string): string | null {
+export function decodeJsStringLiteral(inner: string): string | null {
   if (!inner.includes('\\')) {
     return inner;
   }
@@ -134,12 +134,20 @@ function decodeJsStringLiteral(inner: string): string | null {
       continue;
     }
 
-    if (next === '0') {
-      const afterZero = inner[i + 1];
-      if (afterZero !== undefined && afterZero >= '0' && afterZero <= '9') {
-        return null;
+    // \0 and Annex B LegacyOctalEscapeSequence (0..3: up to 3 octal digits, 4..7: up to 2)
+    if (next >= '0' && next <= '7') {
+      const maxLen = next <= '3' ? 3 : 2;
+      let end = i + 1;
+      while (
+        end < inner.length &&
+        end - i < maxLen &&
+        inner[end] >= '0' &&
+        inner[end] <= '7'
+      ) {
+        end += 1;
       }
-      result += '\0';
+      result += String.fromCharCode(Number.parseInt(inner.slice(i, end), 8));
+      i = end - 1;
       continue;
     }
 
@@ -176,11 +184,7 @@ function decodeJsStringLiteral(inner: string): string | null {
       continue;
     }
 
-    if (next >= '1' && next <= '9') {
-      return null;
-    }
-
-    // NonEscapeCharacter
+    // NonEscapeCharacter (including Annex B NonOctalDecimalEscapeSequence \8, \9)
     result += next;
   }
 

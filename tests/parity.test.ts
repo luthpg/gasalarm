@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decodeJsStringLiteral } from '../src/biome/helpers.js';
 import { PLUGIN_NAME, RULE_NAMES } from '../src/spec.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -656,6 +657,88 @@ export function methodBoundaries(xs: number[], range: { getValue(): unknown }) {
       expect(msg).not.toContain('\\u{66}');
       expect(msg).not.toContain('\\u0066');
       expect(msg).not.toContain('\\x66');
+    }
+  });
+
+  it('decodes legacy octal and non-octal decimal escapes in script (.cjs) inputs across Oxlint, ESLint, and Biome JS', () => {
+    expect(decodeJsStringLiteral('\\146s')).toBe('fs');
+    expect(decodeJsStringLiteral('\\146\\163')).toBe('fs');
+    expect(decodeJsStringLiteral('\\01')).toBe('\u0001');
+    expect(decodeJsStringLiteral('\\08')).toBe('\u00008');
+    expect(decodeJsStringLiteral('\\0')).toBe('\u0000');
+    expect(decodeJsStringLiteral('\\8')).toBe('8');
+    expect(decodeJsStringLiteral('\\9')).toBe('9');
+    expect(decodeJsStringLiteral('\\60')).toBe('0');
+    expect(decodeJsStringLiteral('\\377')).toBe('\u00ff');
+    expect(decodeJsStringLiteral('\\400')).toBe(' 0');
+
+    const cjsFile = join(tempDir, 'legacy-octal.cjs');
+    writeFileSync(
+      cjsFile,
+      `const a = require('\\146s');
+const b = require('\\146\\163');
+const c = require('\\01');
+const d = require('\\08');
+const e = require('\\0');
+const f = require('\\8');
+const g = require('fs\\0');
+const h = require('node:\\146s');
+const i = require('\\156ode:fs');
+module.exports = [a, b, c, d, e, f, g, h, i];
+`,
+      'utf8',
+    );
+    const cjsEslintConfigPath = join(tempDir, 'eslint.cjs.config.mjs');
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    writeFileSync(
+      cjsEslintConfigPath,
+      `import gasalarm from '${pluginUrl}';
+export default [
+  {
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    plugins: { gasalarm },
+    rules: gasalarm.configs.recommended.rules,
+  },
+];
+`,
+      'utf8',
+    );
+    const expectedCjsLines = [1, 2, 8, 9];
+    expect(getOxlintLines(oxlintConfigPath, cjsFile)).toEqual(expectedCjsLines);
+    expect(getEslintLines(cjsEslintConfigPath, cjsFile)).toEqual(
+      expectedCjsLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, cjsFile)).toEqual(expectedCjsLines);
+
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        '--max-diagnostics=100',
+        cjsFile,
+      ],
+      ROOT,
+    );
+    const jsonStart = biomeRes.stdout.indexOf('{');
+    const parsed = JSON.parse(biomeRes.stdout.slice(jsonStart)) as {
+      diagnostics: Array<{ code?: { value?: string }; message: string }>;
+    };
+    const messages = parsed.diagnostics
+      .filter((d) => d.code?.value === 'plugin')
+      .map((d) => d.message);
+    expect(messages).toContain(
+      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    expect(messages).toContain(
+      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    for (const msg of messages) {
+      expect(msg).not.toContain('\\146');
+      expect(msg).not.toContain('\\156');
     }
   });
 
