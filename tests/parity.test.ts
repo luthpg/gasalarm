@@ -1872,6 +1872,15 @@ export function clientCalls(cond: boolean, items: number[]) {
   google.script.run.save({ ...{ date: new Date() } });
   google.script.run.save({ ...(cond ? { fn: () => {} } : {}) });
   google.script.run.save({ ...[new Date()] });
+  // Parenthesized / TS-wrapped receiver and callee + constructor arg barrier
+  class SafeBox { constructor(_value: unknown) {} }
+  (google.script.run).save(new Date());
+  (google.script.run.save)(new Date());
+  ((google.script.run as any).withSuccessHandler(() => {})).save(() => {});
+  ((google.script.run).withSuccessHandler)(() => {}).save(new Date());
+  (google.script.run.withUserObject)({ d: new Date(), cb: () => {} }).save('ok');
+  google.script.run.save(new SafeBox(new Date()));
+  google.script.run.save(new SafeBox(() => {}));
   return [r1, r2, r3];
 }
 `,
@@ -1879,7 +1888,7 @@ export function clientCalls(cond: boolean, items: number[]) {
     );
     const expectedFour = [
       3, 4, 5, 6, 7, 18, 19, 20, 21, 22, 23, 24, 25, 28, 35, 36, 37, 38, 39, 43,
-      44, 45,
+      44, 45, 48, 49, 50, 51,
     ];
     expect(getOxlintLines(gasRunOxCfg, gasRunFourFile)).toEqual(expectedFour);
     expect(getEslintLines(gasRunEsCfg, gasRunFourFile)).toEqual(expectedFour);

@@ -634,26 +634,52 @@ const gasRunBuilderOr = GAS_RUN_BUILDER_METHODS.map((m) => `\`${m}\``).join(
 const illegalGasRunArgsGrit = `
 language js(typescript);
 
-pattern is_gas_run_receiver() {
+pattern unwrap_gas_run_receiver() {
   or {
     \`google.script.run\`,
     \`window.google.script.run\`,
     \`globalThis.google.script.run\`,
-    JsCallExpression(callee = JsStaticMemberExpression(object = is_gas_run_receiver(), member = or { ${gasRunBuilderOr} }))
+    JsParenthesizedExpression(expression = unwrap_gas_run_receiver()),
+    TsAsExpression(expression = unwrap_gas_run_receiver()),
+    TsSatisfiesExpression(expression = unwrap_gas_run_receiver()),
+    TsNonNullAssertionExpression(expression = unwrap_gas_run_receiver()),
+    TsTypeAssertionExpression(expression = unwrap_gas_run_receiver()),
+    JsCallExpression(callee = is_gas_run_builder_callee())
+  }
+}
+
+pattern is_gas_run_builder_callee() {
+  or {
+    JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = or { ${gasRunBuilderOr} }),
+    JsParenthesizedExpression(expression = is_gas_run_builder_callee()),
+    TsAsExpression(expression = is_gas_run_builder_callee()),
+    TsSatisfiesExpression(expression = is_gas_run_builder_callee()),
+    TsNonNullAssertionExpression(expression = is_gas_run_builder_callee()),
+    TsTypeAssertionExpression(expression = is_gas_run_builder_callee())
+  }
+}
+
+pattern is_terminal_gas_run_callee() {
+  or {
+    JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = $m) where {
+      not $m <: or { ${gasRunBuilderOr} }
+    },
+    JsParenthesizedExpression(expression = is_terminal_gas_run_callee()),
+    TsAsExpression(expression = is_terminal_gas_run_callee()),
+    TsSatisfiesExpression(expression = is_terminal_gas_run_callee()),
+    TsNonNullAssertionExpression(expression = is_terminal_gas_run_callee()),
+    TsTypeAssertionExpression(expression = is_terminal_gas_run_callee())
   }
 }
 
 pattern is_terminal_gas_run_call() {
-  JsCallExpression(
-    callee = JsStaticMemberExpression(object = is_gas_run_receiver(), member = $m)
-  ) where {
-    not $m <: or { ${gasRunBuilderOr} }
-  }
+  JsCallExpression(callee = is_terminal_gas_run_callee())
 }
 
 pattern gas_run_arg_barrier() {
   or {
     JsCallExpression(),
+    JsNewExpression(),
     JsStaticMemberExpression(),
     JsComputedMemberExpression(),
     JsComputedMemberName(),
