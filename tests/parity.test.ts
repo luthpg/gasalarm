@@ -1843,6 +1843,7 @@ export function clientCalls(cond: boolean, items: number[]) {
     okMap: items.map((x) => x * 2),
     okComputedKey: { [new Date().toISOString()]: 'ok' },
     okGetter: { get ts() { return new Date(); } },
+    okSetter: { set ts(v: unknown) { void new Date(String(v)); } },
     badNestedDate: new Date(),
     badArrow: () => new Date(),
     badMethod() { return 1; },
@@ -1853,11 +1854,33 @@ export function clientCalls(cond: boolean, items: number[]) {
     badSpread: [...[new Date()]],
   });
   globalThis.google.script.run.withUserObject({ d: new Date() }).ping('ok', 42, { a: [1, null, true] });
+  globalThis.google.script.run.save(new Date());
+  // Non-value positions must be allowed across all 4 engines
+  google.script.run.save(new Date() ? 'ok' : 'also-ok');
+  google.script.run.save((() => true) ? 'ok' : 'also-ok');
+  google.script.run.save(new Date() && 'ok');
+  google.script.run.save((new Date(), 'ok'));
+  // Value positions and outer-wrapped calls must still be reported
+  google.script.run.save(cond && new Date());
+  google.script.run.save(('ok', new Date()));
+  const r1 = (google.script.run.save(new Date()), 'after');
+  const r2 = google.script.run.save(new Date()) ? 1 : 2;
+  const r3 = google.script.run.save(new Date()) && 'after';
+  // Object spread sources vs copied values across all 4 engines
+  google.script.run.save({ ...new Date(), ...(() => {}) });
+  google.script.run.save({ ...(cond ? new Date() : (() => {})) });
+  google.script.run.save({ ...{ date: new Date() } });
+  google.script.run.save({ ...(cond ? { fn: () => {} } : {}) });
+  google.script.run.save({ ...[new Date()] });
+  return [r1, r2, r3];
 }
 `,
       'utf8',
     );
-    const expectedFour = [3, 4, 5, 6, 7, 17, 18, 19, 20, 21, 22, 23, 24];
+    const expectedFour = [
+      3, 4, 5, 6, 7, 18, 19, 20, 21, 22, 23, 24, 25, 28, 35, 36, 37, 38, 39, 43,
+      44, 45,
+    ];
     expect(getOxlintLines(gasRunOxCfg, gasRunFourFile)).toEqual(expectedFour);
     expect(getEslintLines(gasRunEsCfg, gasRunFourFile)).toEqual(expectedFour);
     expect(getBiomeLines(gasRunBiomeJsCfg, gasRunFourFile)).toEqual(

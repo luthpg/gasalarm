@@ -137,12 +137,16 @@ function isDateConstructorCallee(
 function inspectArgumentValue(
   node: AnyJsAstNode | undefined,
   model: SemanticModel,
+  isObjectSpreadSource = false,
 ): void {
   const unwrapped = unwrapTransparentExpression(node);
   if (!unwrapped) return;
 
   if (unwrapped.kind === 'JS_NEW_EXPRESSION') {
-    if (isDateConstructorCallee(unwrapped.callee, model)) {
+    if (
+      !isObjectSpreadSource &&
+      isDateConstructorCallee(unwrapped.callee, model)
+    ) {
       registerDiagnostic(unwrapped, 'error', ILLEGAL_DATE_MSG);
     }
     return;
@@ -152,19 +156,21 @@ function inspectArgumentValue(
     unwrapped.kind === 'JS_FUNCTION_EXPRESSION' ||
     unwrapped.kind === 'JS_ARROW_FUNCTION_EXPRESSION'
   ) {
-    registerDiagnostic(unwrapped, 'error', ILLEGAL_FUNCTION_MSG);
+    if (!isObjectSpreadSource) {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_FUNCTION_MSG);
+    }
     return;
   }
 
   if (unwrapped.kind === 'JS_SPREAD') {
-    inspectArgumentValue(unwrapped.argument, model);
+    inspectArgumentValue(unwrapped.argument, model, isObjectSpreadSource);
     return;
   }
 
   if (unwrapped.kind === 'JS_ARRAY_EXPRESSION') {
     for (const el of unwrapped.elements) {
       if (el.kind === 'JS_ARRAY_HOLE') continue;
-      inspectArgumentValue(el, model);
+      inspectArgumentValue(el, model, false);
     }
     return;
   }
@@ -176,32 +182,34 @@ function inspectArgumentValue(
         continue;
       }
       if (member.kind === 'JS_PROPERTY_OBJECT_MEMBER') {
-        inspectArgumentValue(member.value, model);
+        inspectArgumentValue(member.value, model, false);
         continue;
       }
       if (member.kind === 'JS_SPREAD') {
-        inspectArgumentValue(member.argument, model);
+        // Spreading a Date or function directly into an object yields `{}` (no own enumerable properties),
+        // whereas spreading `{ date: new Date() }` or `[new Date()]` copies those illegal property values.
+        inspectArgumentValue(member.argument, model, true);
       }
     }
     return;
   }
 
   if (unwrapped.kind === 'JS_CONDITIONAL_EXPRESSION') {
-    inspectArgumentValue(unwrapped.consequent, model);
-    inspectArgumentValue(unwrapped.alternate, model);
+    inspectArgumentValue(unwrapped.consequent, model, isObjectSpreadSource);
+    inspectArgumentValue(unwrapped.alternate, model, isObjectSpreadSource);
     return;
   }
 
   if (unwrapped.kind === 'JS_LOGICAL_EXPRESSION') {
     if (unwrapped.operatorToken !== '&&') {
-      inspectArgumentValue(unwrapped.left, model);
+      inspectArgumentValue(unwrapped.left, model, isObjectSpreadSource);
     }
-    inspectArgumentValue(unwrapped.right, model);
+    inspectArgumentValue(unwrapped.right, model, isObjectSpreadSource);
     return;
   }
 
   if (unwrapped.kind === 'JS_SEQUENCE_EXPRESSION') {
-    inspectArgumentValue(unwrapped.right, model);
+    inspectArgumentValue(unwrapped.right, model, isObjectSpreadSource);
   }
 }
 

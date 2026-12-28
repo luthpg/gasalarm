@@ -669,9 +669,25 @@ pattern gas_run_arg_barrier() {
   }
 }
 
+pattern is_non_value_position($bad) {
+  or {
+    \`$t ? $c : $a\` where { or { $bad <: $t, $bad <: within $t } },
+    \`$l && $r\` where { or { $bad <: $l, $bad <: within $l } },
+    JsSequenceExpression(left = $l) where { or { $bad <: $l, $bad <: within $l } }
+  }
+}
+
+pattern is_object_spread() {
+  JsSpread() as $sp where {
+    $sp <: within JsObjectExpression() until or { JsArrayExpression(), JsCallArguments() }
+  }
+}
+
 or {
   JsNewExpression(callee = or { \`Date\`, \`window.Date\`, \`globalThis.Date\` }) as $bad where {
     $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
     register_diagnostic(
       span = $bad,
       message = "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.",
@@ -684,6 +700,8 @@ or {
     JsMethodObjectMember()
   } as $bad where {
     $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
     register_diagnostic(
       span = $bad,
       message = "Passing a function or method to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Only plain JSON-compatible values (excluding Date, functions, and circular references) can be sent; use '.withSuccessHandler()' / '.withFailureHandler()' for callbacks.",

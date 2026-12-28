@@ -130,6 +130,7 @@ function isDateConstructorCallee(
 function inspectArgumentValue(
   node: AstNode | undefined | null,
   context: RuleContext,
+  isObjectSpreadSource = false,
 ): void {
   if (!node) return;
   const unwrapped = unwrapTransparentExpression(node);
@@ -137,6 +138,7 @@ function inspectArgumentValue(
 
   if (unwrapped.type === 'NewExpression') {
     if (
+      !isObjectSpreadSource &&
       isDateConstructorCallee(unwrapped.callee as AstNode | undefined, context)
     ) {
       context.report({ node: unwrapped, messageId: 'illegalDate' });
@@ -148,12 +150,18 @@ function inspectArgumentValue(
     unwrapped.type === 'FunctionExpression' ||
     unwrapped.type === 'ArrowFunctionExpression'
   ) {
-    context.report({ node: unwrapped, messageId: 'illegalFunction' });
+    if (!isObjectSpreadSource) {
+      context.report({ node: unwrapped, messageId: 'illegalFunction' });
+    }
     return;
   }
 
   if (unwrapped.type === 'SpreadElement') {
-    inspectArgumentValue(unwrapped.argument as AstNode | undefined, context);
+    inspectArgumentValue(
+      unwrapped.argument as AstNode | undefined,
+      context,
+      isObjectSpreadSource,
+    );
     return;
   }
 
@@ -161,7 +169,7 @@ function inspectArgumentValue(
     const elements = unwrapped.elements;
     if (Array.isArray(elements)) {
       for (const el of elements as Array<AstNode | null>) {
-        if (el) inspectArgumentValue(el, context);
+        if (el) inspectArgumentValue(el, context, false);
       }
     }
     return;
@@ -172,7 +180,13 @@ function inspectArgumentValue(
     if (Array.isArray(properties)) {
       for (const prop of properties as AstNode[]) {
         if (prop.type === 'SpreadElement') {
-          inspectArgumentValue(prop.argument as AstNode | undefined, context);
+          // Spreading a Date or function directly into an object yields `{}` (no own enumerable properties),
+          // whereas spreading `{ date: new Date() }` or `[new Date()]` copies those illegal property values.
+          inspectArgumentValue(
+            prop.argument as AstNode | undefined,
+            context,
+            true,
+          );
           continue;
         }
         if (prop.type !== 'Property') continue;
@@ -181,23 +195,39 @@ function inspectArgumentValue(
           context.report({ node: prop, messageId: 'illegalFunction' });
           continue;
         }
-        inspectArgumentValue(prop.value as AstNode | undefined, context);
+        inspectArgumentValue(prop.value as AstNode | undefined, context, false);
       }
     }
     return;
   }
 
   if (unwrapped.type === 'ConditionalExpression') {
-    inspectArgumentValue(unwrapped.consequent as AstNode | undefined, context);
-    inspectArgumentValue(unwrapped.alternate as AstNode | undefined, context);
+    inspectArgumentValue(
+      unwrapped.consequent as AstNode | undefined,
+      context,
+      isObjectSpreadSource,
+    );
+    inspectArgumentValue(
+      unwrapped.alternate as AstNode | undefined,
+      context,
+      isObjectSpreadSource,
+    );
     return;
   }
 
   if (unwrapped.type === 'LogicalExpression') {
     if (unwrapped.operator !== '&&') {
-      inspectArgumentValue(unwrapped.left as AstNode | undefined, context);
+      inspectArgumentValue(
+        unwrapped.left as AstNode | undefined,
+        context,
+        isObjectSpreadSource,
+      );
     }
-    inspectArgumentValue(unwrapped.right as AstNode | undefined, context);
+    inspectArgumentValue(
+      unwrapped.right as AstNode | undefined,
+      context,
+      isObjectSpreadSource,
+    );
     return;
   }
 
@@ -207,6 +237,7 @@ function inspectArgumentValue(
       inspectArgumentValue(
         expressions[expressions.length - 1] as AstNode | undefined,
         context,
+        isObjectSpreadSource,
       );
     }
   }
