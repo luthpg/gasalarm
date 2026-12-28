@@ -20,3 +20,10 @@
 - **OK**: `"files": ["dist", "biome-manifest.json", "README.md"]` を維持し、設定変更時は `pnpm run pack:check` で実測する。
 - **理由**: `.ai/`, `.agents/`, `AGENTS.md`, `scripts/`, `tests/` が npm 公開物に混入するのを防ぐため。
 - **参照**: `package.json`, `.ai/invariants.md`
+
+### Biome JS プラグインの単一ファイル化と `@biomejs/runtime` の依存分離
+
+- **NG**: `@biomejs/runtime` を `dependencies` に入れる、または `dist/biome/js/*.js` を共通チャンク分割・`.mjs` 出力にする。
+- **OK**: `@biomejs/runtime` は型チェック用の `devDependencies` のみとし、`tsdown.config.ts` でルール単位エントリ・`fixedExtension: false`（`.js` 出力）・`platform: 'neutral'`・`deps.neverBundle: ['@biomejs/runtime/plugin']` で単一ファイル化する。
+- **理由**: `@biomejs/runtime/plugin` は Biome 2.6+ 内蔵 `boa` ランタイムが解決するため外部化が必須であり、ルール単位の自己完結 `.js` にすることでランタイム依存ゼロとマニフェスト解決の安定性を両立できるため。
+- **参照**: `tsdown.config.ts`, `package.json`, `biome-manifest.json`

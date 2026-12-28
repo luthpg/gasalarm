@@ -96,6 +96,7 @@
   "packageManager": "pnpm@12.30.1",
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@biomejs/runtime": "^2.6.12",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "oxlint": "^1.99.0",

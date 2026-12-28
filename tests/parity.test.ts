@@ -1,15 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decodeJsStringLiteral } from '../src/biome/helpers.js';
 import { PLUGIN_NAME, RULE_NAMES } from '../src/spec.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -152,10 +156,11 @@ function getEslintLines(configPath: string, filePath: string): number[] {
     .sort((a, b) => a - b);
 }
 
-describe('gasalarm parity tests (Oxlint, ESLint & Biome)', () => {
+describe('gasalarm parity tests (Oxlint, ESLint, Biome JS & Biome GritQL)', () => {
   let tempDir: string;
   let oxlintConfigPath: string;
-  let biomeConfigPath: string;
+  let biomeJsConfigPath: string;
+  let biomeGritConfigPath: string;
   let eslintConfigPath: string;
 
   beforeAll(() => {
@@ -178,9 +183,28 @@ describe('gasalarm parity tests (Oxlint, ESLint & Biome)', () => {
       'utf8',
     );
 
-    // Biome config referencing generated dist/biome/rules/*.grit
-    biomeConfigPath = join(tempDir, 'biome.json');
-    const biomeConfig = {
+    // Biome config referencing built dist/biome/js/*.js (Biome 2.6+ default JS plugins)
+    biomeJsConfigPath = join(tempDir, 'biome.js.json');
+    const biomeJsConfig = {
+      linter: {
+        enabled: true,
+        rules: {
+          preset: 'none',
+        },
+      },
+      plugins: RULE_NAMES.map((rule) =>
+        resolve(ROOT, 'dist', 'biome', 'js', `${rule}.js`),
+      ),
+    };
+    writeFileSync(
+      biomeJsConfigPath,
+      JSON.stringify(biomeJsConfig, null, 2),
+      'utf8',
+    );
+
+    // Biome config referencing generated dist/biome/rules/*.grit (GritQL fallback / 2.0–2.5 compat)
+    biomeGritConfigPath = join(tempDir, 'biome.grit.json');
+    const biomeGritConfig = {
       linter: {
         enabled: true,
         rules: {
@@ -192,8 +216,8 @@ describe('gasalarm parity tests (Oxlint, ESLint & Biome)', () => {
       ),
     };
     writeFileSync(
-      biomeConfigPath,
-      JSON.stringify(biomeConfig, null, 2),
+      biomeGritConfigPath,
+      JSON.stringify(biomeGritConfig, null, 2),
       'utf8',
     );
 
@@ -232,15 +256,42 @@ export default [
     }
   });
 
-  it('generates all Biome GritQL plugin files, preset.json, and biome-manifest.json', () => {
+  it('generates Biome JS plugins, GritQL plugins, preset.json, and dual biome-manifest.json', () => {
     expect(existsSync(resolve(ROOT, 'dist', 'biome', 'preset.json'))).toBe(
       true,
     );
-    expect(existsSync(resolve(ROOT, 'biome-manifest.json'))).toBe(true);
+    const manifestPath = resolve(ROOT, 'biome-manifest.json');
+    expect(existsSync(manifestPath)).toBe(true);
+
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      version: number;
+      plugins: {
+        rules: Array<Record<string, string>>;
+        presets: Record<string, string[]>;
+      };
+      configs: Array<Record<string, string>>;
+    };
+    expect(manifest.version).toBe(1);
+    expect(manifest.plugins.presets.recommended).toEqual([...RULE_NAMES]);
+    expect(manifest.plugins.presets['recommended-grit']).toEqual(
+      RULE_NAMES.map((rule) => `${rule}-grit`),
+    );
+
+    const ruleEntries = Object.assign({}, ...manifest.plugins.rules) as Record<
+      string,
+      string
+    >;
     for (const rule of RULE_NAMES) {
+      expect(
+        existsSync(resolve(ROOT, 'dist', 'biome', 'js', `${rule}.js`)),
+      ).toBe(true);
       expect(
         existsSync(resolve(ROOT, 'dist', 'biome', 'rules', `${rule}.grit`)),
       ).toBe(true);
+      expect(ruleEntries[rule]).toBe(`./dist/biome/js/${rule}.js`);
+      expect(ruleEntries[`${rule}-grit`]).toBe(
+        `./dist/biome/rules/${rule}.grit`,
+      );
     }
   });
 
@@ -279,13 +330,46 @@ export default [
     }
   });
 
+  it('Biome JS plugins report zero diagnostics on valid.ts', () => {
+    const res = runCommand(
+      BIOME_BIN,
+      ['lint', '--config-path', biomeJsConfigPath, VALID_FIXTURE],
+      ROOT,
+    );
+    expect(res.status, `Biome JS output:\n${res.output}`).toBe(0);
+  });
+
+  it('Biome JS plugins detect all 6 rule categories on invalid.ts with ESTree-matching messages', () => {
+    const res = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--max-diagnostics=100',
+        INVALID_FIXTURE,
+      ],
+      ROOT,
+    );
+    expect(res.status).not.toBe(0);
+    expect(res.output).toContain("Global 'fetch' is unavailable");
+    expect(res.output).toContain("Global 'setTimeout' is unavailable");
+    expect(res.output).toContain(
+      "Node.js built-in module 'node:fs' is unavailable",
+    );
+    expect(res.output).toContain("Private class field '#secret'");
+    expect(res.output).toContain("Static class field 'version'");
+    expect(res.output).toContain("GAS entrypoint 'doGet' must not be async");
+    expect(res.output).toContain("Avoid calling 'getValue()' inside a loop");
+  });
+
   it('Biome GritQL plugins report zero diagnostics on valid.ts', () => {
     const res = runCommand(
       BIOME_BIN,
-      ['lint', '--config-path', biomeConfigPath, VALID_FIXTURE],
+      ['lint', '--config-path', biomeGritConfigPath, VALID_FIXTURE],
       ROOT,
     );
-    expect(res.status, `Biome output:\n${res.output}`).toBe(0);
+    expect(res.status, `Biome GritQL output:\n${res.output}`).toBe(0);
   });
 
   it('Biome GritQL plugins detect all 6 rule categories on invalid.ts', () => {
@@ -294,7 +378,7 @@ export default [
       [
         'lint',
         '--config-path',
-        biomeConfigPath,
+        biomeGritConfigPath,
         '--max-diagnostics=100',
         INVALID_FIXTURE,
       ],
@@ -312,21 +396,24 @@ export default [
     );
   });
 
-  it('Oxlint, ESLint, and Biome report identical diagnostic counts and line numbers on valid.ts and invalid.ts', () => {
+  it('Oxlint, ESLint, Biome JS, and Biome GritQL report identical diagnostic counts and line numbers on valid.ts and invalid.ts', () => {
     expect(getOxlintLines(oxlintConfigPath, VALID_FIXTURE)).toEqual([]);
     expect(getEslintLines(eslintConfigPath, VALID_FIXTURE)).toEqual([]);
-    expect(getBiomeLines(biomeConfigPath, VALID_FIXTURE)).toEqual([]);
+    expect(getBiomeLines(biomeJsConfigPath, VALID_FIXTURE)).toEqual([]);
+    expect(getBiomeLines(biomeGritConfigPath, VALID_FIXTURE)).toEqual([]);
 
     const oxlintLines = getOxlintLines(oxlintConfigPath, INVALID_FIXTURE);
     const eslintLines = getEslintLines(eslintConfigPath, INVALID_FIXTURE);
-    const biomeLines = getBiomeLines(biomeConfigPath, INVALID_FIXTURE);
+    const biomeJsLines = getBiomeLines(biomeJsConfigPath, INVALID_FIXTURE);
+    const biomeGritLines = getBiomeLines(biomeGritConfigPath, INVALID_FIXTURE);
 
     expect(oxlintLines.length).toBeGreaterThanOrEqual(30);
     expect(eslintLines).toEqual(oxlintLines);
-    expect(biomeLines).toEqual(oxlintLines);
+    expect(biomeJsLines).toEqual(oxlintLines);
+    expect(biomeGritLines).toEqual(oxlintLines);
   });
 
-  it('detects remaining Web API globals across Oxlint, ESLint, and Biome', () => {
+  it('detects remaining Web API globals across Oxlint, ESLint, Biome JS, and Biome GritQL', () => {
     const filePath = join(tempDir, 'web-globals.ts');
     writeFileSync(
       filePath,
@@ -345,10 +432,11 @@ export default [
     const expectedLines = [2, 3, 4, 5, 6, 7];
     expect(getOxlintLines(oxlintConfigPath, filePath)).toEqual(expectedLines);
     expect(getEslintLines(eslintConfigPath, filePath)).toEqual(expectedLines);
-    expect(getBiomeLines(biomeConfigPath, filePath)).toEqual(expectedLines);
+    expect(getBiomeLines(biomeJsConfigPath, filePath)).toEqual(expectedLines);
+    expect(getBiomeLines(biomeGritConfigPath, filePath)).toEqual(expectedLines);
   });
 
-  it('handles typeof expressions, namespace re-exports, and type-only import edge cases across Oxlint, ESLint, and Biome', () => {
+  it('handles typeof expressions, namespace re-exports, and type-only import edge cases across all 4 engines', () => {
     const edgeFile = join(tempDir, 'edge-cases.ts');
     writeFileSync(
       edgeFile,
@@ -367,10 +455,11 @@ export function edgeCases(s: Stats) {
     const expectedLines = [1, 3, 6, 7];
     expect(getOxlintLines(oxlintConfigPath, edgeFile)).toEqual(expectedLines);
     expect(getEslintLines(eslintConfigPath, edgeFile)).toEqual(expectedLines);
-    expect(getBiomeLines(biomeConfigPath, edgeFile)).toEqual(expectedLines);
+    expect(getBiomeLines(biomeJsConfigPath, edgeFile)).toEqual(expectedLines);
+    expect(getBiomeLines(biomeGritConfigPath, edgeFile)).toEqual(expectedLines);
   });
 
-  it('respects local and top-level shadowing in ESTree linters (Oxlint & ESLint)', () => {
+  it('respects local/top-level shadowing, bare global aliases, and CST type-only imports across Oxlint, ESLint, and Biome JS', () => {
     const localShadowFile = join(tempDir, 'shadow-local.ts');
     writeFileSync(
       localShadowFile,
@@ -382,6 +471,7 @@ export function edgeCases(s: Stats) {
     );
     expect(getOxlintLines(oxlintConfigPath, localShadowFile)).toEqual([]);
     expect(getEslintLines(eslintConfigPath, localShadowFile)).toEqual([]);
+    expect(getBiomeLines(biomeJsConfigPath, localShadowFile)).toEqual([]);
 
     const scriptShadowFile = join(tempDir, 'shadow-script.js');
     writeFileSync(
@@ -413,6 +503,303 @@ export default [
     expect(getEslintLines(scriptEslintConfigPath, scriptShadowFile)).toEqual(
       [],
     );
+    expect(getBiomeLines(biomeJsConfigPath, scriptShadowFile)).toEqual([]);
+
+    // Edge cases previously beyond GritQL: bare identifier aliases,
+    // inline comment before `type` specifier, and value import literally named `type`.
+    const semanticEdgeFile = join(tempDir, 'semantic-edge.ts');
+    writeFileSync(
+      semanticEdgeFile,
+      `import { /* comment */ type Stats } from 'node:fs';
+import { type as osType } from 'node:os';
+export { /* comment */ type PathLike } from 'node:fs';
+export function semanticEdges(s: Stats, u: URL) {
+  const E = TextEncoder;
+  const fn = fetch;
+  return [osType, s, u, E, fn];
+}
+`,
+      'utf8',
+    );
+    const expectedSemanticLines = [2, 5, 6];
+    expect(getOxlintLines(oxlintConfigPath, semanticEdgeFile)).toEqual(
+      expectedSemanticLines,
+    );
+    expect(getEslintLines(eslintConfigPath, semanticEdgeFile)).toEqual(
+      expectedSemanticLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, semanticEdgeFile)).toEqual(
+      expectedSemanticLines,
+    );
+
+    // Biome JS semantic model distinguishes value bindings from type-only declarations
+    // and reports shorthand object property references once.
+    const biomeJsSemanticFile = join(tempDir, 'biome-js-semantic.ts');
+    writeFileSync(
+      biomeJsSemanticFile,
+      `type URL = string;
+export function buildUrl(u: URL) {
+  const parsed = new URL('https://example.com');
+  const obj = { fetch };
+  return [u, parsed, obj];
+}
+`,
+      'utf8',
+    );
+    expect(getBiomeLines(biomeJsConfigPath, biomeJsSemanticFile)).toEqual([
+      3, 4,
+    ]);
+  });
+
+  it('handles parenthesized expressions, escaped module specifiers, and method/accessor loop boundaries across Oxlint, ESLint, and Biome JS', () => {
+    const regressionFile = join(tempDir, 'biome-review-regressions.ts');
+    writeFileSync(
+      regressionFile,
+      `import '\\u0066s';
+export function parenAndEscapeCases(items: number[], range: { getValue(): unknown }) {
+  items.map((x => range.getValue()));
+  (items.map)(x => range.getValue());
+  ((items.map))((x => range.getValue()));
+  for (const x of items) { (range.getValue)(); }
+  (globalThis).fetch('https://example.com');
+  ((globalThis)).fetch('https://example.com');
+  const safeType = typeof ((globalThis).fetch);
+  const r1 = require(('fs'));
+  const r2 = ((require))((('fs')));
+  const r3 = import(('fs'));
+  const e1 = require('\\x66s');
+  const e2 = import('node:\\u{66}s');
+  return [items, safeType, r1, r2, r3, e1, e2];
+}
+export function shadowedParenGlobal(globalThis: { fetch: (u: string) => void }) {
+  (globalThis).fetch('https://example.com');
+}
+export const onEdit = (async () => {});
+export const onOpen = ((async function () {}));
+export function methodBoundaries(xs: number[], range: { getValue(): unknown }) {
+  for (const x of xs) {
+    const obj = {
+      run(a = range.getValue()) { return [a, range.getValue()]; },
+      get v() { return range.getValue(); },
+      set v(_x: unknown) { range.getValue(); },
+      [String(range.getValue())]() { return x; },
+    };
+    class Box {
+      constructor(a = range.getValue()) { void a; range.getValue(); }
+      run() { return range.getValue(); }
+      get v() { return range.getValue(); }
+      set v(_x: unknown) { range.getValue(); }
+      [String(range.getValue())]() { return x; }
+    }
+    return [obj, Box];
+  }
+  return null;
+}
+`,
+      'utf8',
+    );
+    // Lines:
+    // 1: import '\u0066s'
+    // 3: items.map((x => range.getValue()))
+    // 4: (items.map)(x => range.getValue())
+    // 5: ((items.map))((x => range.getValue()))
+    // 6: for (...) { (range.getValue)(); }
+    // 7: (globalThis).fetch(...)
+    // 8: ((globalThis)).fetch(...)
+    // 10: require(('fs'))
+    // 11: ((require))((('fs')))
+    // 12: import(('fs'))
+    // 13: require('\x66s')
+    // 14: import('node:\u{66}s')
+    // 20: export const onEdit = (async () => {})
+    // 21: export const onOpen = ((async function () {}))
+    // 28: [String(range.getValue())]() on object literal
+    // 35: [String(range.getValue())]() on class
+    const expectedLines = [
+      1, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 28, 35,
+    ];
+    expect(getOxlintLines(oxlintConfigPath, regressionFile)).toEqual(
+      expectedLines,
+    );
+    expect(getEslintLines(eslintConfigPath, regressionFile)).toEqual(
+      expectedLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, regressionFile)).toEqual(
+      expectedLines,
+    );
+
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        '--max-diagnostics=100',
+        regressionFile,
+      ],
+      ROOT,
+    );
+    const jsonStart = biomeRes.stdout.indexOf('{');
+    const parsed = JSON.parse(biomeRes.stdout.slice(jsonStart)) as {
+      diagnostics: Array<{ code?: { value?: string }; message: string }>;
+    };
+    const messages = parsed.diagnostics
+      .filter((d) => d.code?.value === 'plugin')
+      .map((d) => d.message);
+    expect(messages).toContain(
+      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    expect(messages).toContain(
+      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    for (const msg of messages) {
+      expect(msg).not.toContain('\\u{66}');
+      expect(msg).not.toContain('\\u0066');
+      expect(msg).not.toContain('\\x66');
+    }
+  });
+
+  it('decodes legacy octal and non-octal decimal escapes in script (.cjs) inputs across Oxlint, ESLint, and Biome JS', () => {
+    expect(decodeJsStringLiteral('\\146s')).toBe('fs');
+    expect(decodeJsStringLiteral('\\146\\163')).toBe('fs');
+    expect(decodeJsStringLiteral('\\01')).toBe('\u0001');
+    expect(decodeJsStringLiteral('\\08')).toBe('\u00008');
+    expect(decodeJsStringLiteral('\\0')).toBe('\u0000');
+    expect(decodeJsStringLiteral('\\8')).toBe('8');
+    expect(decodeJsStringLiteral('\\9')).toBe('9');
+    expect(decodeJsStringLiteral('\\60')).toBe('0');
+    expect(decodeJsStringLiteral('\\377')).toBe('\u00ff');
+    expect(decodeJsStringLiteral('\\400')).toBe(' 0');
+
+    const cjsFile = join(tempDir, 'legacy-octal.cjs');
+    writeFileSync(
+      cjsFile,
+      `const a = require('\\146s');
+const b = require('\\146\\163');
+const c = require('\\01');
+const d = require('\\08');
+const e = require('\\0');
+const f = require('\\8');
+const g = require('fs\\0');
+const h = require('node:\\146s');
+const i = require('\\156ode:fs');
+module.exports = [a, b, c, d, e, f, g, h, i];
+`,
+      'utf8',
+    );
+    const cjsEslintConfigPath = join(tempDir, 'eslint.cjs.config.mjs');
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    writeFileSync(
+      cjsEslintConfigPath,
+      `import gasalarm from '${pluginUrl}';
+export default [
+  {
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    plugins: { gasalarm },
+    rules: gasalarm.configs.recommended.rules,
+  },
+];
+`,
+      'utf8',
+    );
+    const expectedCjsLines = [1, 2, 8, 9];
+    expect(getOxlintLines(oxlintConfigPath, cjsFile)).toEqual(expectedCjsLines);
+    expect(getEslintLines(cjsEslintConfigPath, cjsFile)).toEqual(
+      expectedCjsLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, cjsFile)).toEqual(expectedCjsLines);
+
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        '--max-diagnostics=100',
+        cjsFile,
+      ],
+      ROOT,
+    );
+    const jsonStart = biomeRes.stdout.indexOf('{');
+    const parsed = JSON.parse(biomeRes.stdout.slice(jsonStart)) as {
+      diagnostics: Array<{ code?: { value?: string }; message: string }>;
+    };
+    const messages = parsed.diagnostics
+      .filter((d) => d.code?.value === 'plugin')
+      .map((d) => d.message);
+    expect(messages).toContain(
+      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    expect(messages).toContain(
+      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    for (const msg of messages) {
+      expect(msg).not.toContain('\\146');
+      expect(msg).not.toContain('\\156');
+    }
+  });
+
+  it('detects untagged no-substitution template literals in require() and import() across Oxlint, ESLint, and Biome JS', () => {
+    expect(decodeJsStringLiteral('\\u0066s', { template: true })).toBe('fs');
+    expect(decodeJsStringLiteral('\\146s', { template: true })).toBeNull();
+    expect(decodeJsStringLiteral('\\08', { template: true })).toBeNull();
+    expect(decodeJsStringLiteral('\\0', { template: true })).toBe('\u0000');
+
+    const tplFile = join(tempDir, 'template-specifiers.ts');
+    writeFileSync(
+      tplFile,
+      `export function templateSpecifiers(x: string) {
+  const a = require(\`node:fs\`);
+  const b = require(\`fs\`);
+  const c = import(\`node:fs\`);
+  const d = import(\`fs\`);
+  const e = require((\`fs\`));
+  const f = require(\`\\u0066s\`);
+  const g = import(\`node:\\u{66}s\`);
+  const h = require(\`fs/\${x}\`);
+  const i = require(String.raw\`fs\`);
+  return [a, b, c, d, e, f, g, h, i];
+}
+`,
+      'utf8',
+    );
+    const expectedTplLines = [2, 3, 4, 5, 6, 7, 8];
+    expect(getOxlintLines(oxlintConfigPath, tplFile)).toEqual(expectedTplLines);
+    expect(getEslintLines(eslintConfigPath, tplFile)).toEqual(expectedTplLines);
+    expect(getBiomeLines(biomeJsConfigPath, tplFile)).toEqual(expectedTplLines);
+
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        '--max-diagnostics=100',
+        tplFile,
+      ],
+      ROOT,
+    );
+    const jsonStart = biomeRes.stdout.indexOf('{');
+    const parsed = JSON.parse(biomeRes.stdout.slice(jsonStart)) as {
+      diagnostics: Array<{ code?: { value?: string }; message: string }>;
+    };
+    const messages = parsed.diagnostics
+      .filter((d) => d.code?.value === 'plugin')
+      .map((d) => d.message);
+    expect(messages).toContain(
+      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    expect(messages).toContain(
+      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+    );
+    for (const msg of messages) {
+      expect(msg).not.toContain('\\u0066');
+      expect(msg).not.toContain('\\u{66}');
+    }
   });
 
   describe('playground/fullstack directory-scoped integration', () => {
@@ -445,7 +832,7 @@ export default [
       }
     });
 
-    it('Biome manifest preset with includes allows src/client and catches all 6 rules in src/server', () => {
+    it('Biome manifest JS preset with includes allows src/client and catches all 6 rules in src/server', () => {
       const okRes = runCommand(
         BIOME_BIN,
         [
@@ -463,6 +850,76 @@ export default [
         BIOME_BIN,
         ['lint', '--config-path', 'biome.json', 'src/server/invalid.ts'],
         PLAYGROUND_DIR,
+      );
+      expect(badRes.status).not.toBe(0);
+      expect(badRes.output).toContain("Global 'fetch' is unavailable");
+      expect(badRes.output).toContain(
+        "Node.js built-in module 'node:fs' is unavailable",
+      );
+      expect(badRes.output).toContain("Private class field '#secret'");
+      expect(badRes.output).toContain("Static class field 'version'");
+      expect(badRes.output).toContain(
+        "GAS entrypoint 'doGet' must not be async",
+      );
+      expect(badRes.output).toContain(
+        "Avoid calling 'getValue()' inside a loop",
+      );
+    });
+
+    it('Biome manifest GritQL fallback preset (recommended-grit) allows src/client and catches all 6 rules in src/server', () => {
+      const gritWorkspace = join(tempDir, 'playground-grit');
+      mkdirSync(join(gritWorkspace, 'node_modules', '@ciderjs'), {
+        recursive: true,
+      });
+      symlinkSync(
+        ROOT,
+        join(gritWorkspace, 'node_modules', '@ciderjs', 'gasalarm'),
+        'junction',
+      );
+      cpSync(join(PLAYGROUND_DIR, 'src'), join(gritWorkspace, 'src'), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(gritWorkspace, 'biome.json'),
+        JSON.stringify(
+          {
+            root: true,
+            linter: {
+              enabled: true,
+              rules: {
+                preset: 'recommended',
+              },
+            },
+            plugins: [
+              {
+                path: '@ciderjs/gasalarm/presets/recommended-grit',
+                includes: ['src/server/**'],
+              },
+            ],
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+
+      const okRes = runCommand(
+        BIOME_BIN,
+        [
+          'lint',
+          '--config-path',
+          'biome.json',
+          'src/client/app.ts',
+          'src/server/valid.ts',
+        ],
+        gritWorkspace,
+      );
+      expect(okRes.status, okRes.output).toBe(0);
+
+      const badRes = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', 'biome.json', 'src/server/invalid.ts'],
+        gritWorkspace,
       );
       expect(badRes.status).not.toBe(0);
       expect(badRes.output).toContain("Global 'fetch' is unavailable");

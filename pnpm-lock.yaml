@@ -188,6 +188,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.6.12
         version: 2.6.12
+      '@biomejs/runtime':
+        specifier: ^2.6.12
+        version: 2.6.12(@biomejs/biome@2.6.12)
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -325,6 +328,11 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@biomejs/runtime@2.6.12':
+    resolution: {integrity: sha512-QMxjJM7kxGGMRMeA17dhz4f6Madc2+vvn/gCLfMKzNlJ9PiXvyIuwk+4E68uMmfKZP/vgxelvnV2B3zrn2tK3Q==}
+    peerDependencies:
+      '@biomejs/biome': ^2.6.12
 
   '@cacheable/memory@2.2.2':
     resolution: {integrity: sha512-3hVfIqv0zB6W6TmFQS/O5qJY5G/PHpIFWn97VJso4m/GhjQra3X5Pwr7ST1e2QH5I0XBVCY55IK4ZvaP/HO1qw==}
@@ -1794,6 +1802,10 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.12':
     optional: true
+
+  '@biomejs/runtime@2.6.12(@biomejs/biome@2.6.12)':
+    dependencies:
+      '@biomejs/biome': 2.6.12
 
   '@cacheable/memory@2.2.2':
     dependencies:

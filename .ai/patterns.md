@@ -11,19 +11,27 @@
 - `no-unsupported-globals` は `src/estree/types.ts` の `isShadowedInScope(context, node, name)` を使い、ローカル変数・引数でシャドウされた識別子を誤検知しない。
 - `context.sourceCode?.getScope?.(node)` の挙動は Oxlint / ESLint 間で差が出うるため、オプショナルチェーンと `try/catch` で安全にフォールバックする。
 
-## 3. Biome GritQL 生成パターン
+## 3. Biome JS プラグイン実装パターン
 
-- `scripts/generate-biome-plugins.ts` は `src/spec.ts` の配列から `dist/biome/rules/<name>.grit` と `dist/biome/preset.json` を生成する。
+- 各ルールは `src/biome/rules/<kebab-name>.ts` に 1 ファイル 1 ルールで配置し、`@biomejs/runtime/plugin` の `defineRule` を **named export**（`export const <camelName> = defineRule(...)`）する。
+- `tsdown.config.ts` が `src/biome/rules/*.ts` を 1 ルール = 1 単一ファイル ESM（`dist/biome/js/<kebab-name>.js`）としてバンドルし、`src/spec.ts` や `src/biome/helpers.ts` を内包したうえで `@biomejs/runtime/plugin` のみを `deps.neverBundle` で外部参照のまま残す（Biome `boa` ランタイムはローカル相対 import 解決に依存しない単一ファイル構成とする）。
+- `registerDiagnostic(element, severity, message)` の severity は Biome ランタイム規約の `'error' | 'warning' | 'information' | 'hint'` を使用する（`'warn'` / `'info'` ではない）。
+- スコープシャドウイング判定には `semantic: true` を有効にし、`src/biome/helpers.ts` の `isValueShadowed(semantic, node)` で `type` / `interface` / `importType` / `generic` 宣言を除外して値バインディングのみを判定する。
+- Biome CST の `.parent` は `JS_CALL_ARGUMENT_LIST` 等のリストコンテナノードを経由するため、親構造判定時はリストノードの介在を考慮する。
+
+## 4. Biome GritQL 生成パターン
+
+- `scripts/generate-biome-plugins.ts` は `src/spec.ts` の配列から `dist/biome/rules/<name>.grit`・`dist/biome/preset.json`・`biome-manifest.json` を生成する。
 - 各 `.grit` ファイルは先頭に `language js(typescript);` を置き、`register_diagnostic(span = $node, message = "...", severity = "error" | "warn")` を呼ぶ。
 - `no-node-builtins` の `builtinRegex` は `NODE_BUILTINS` を `|` 連結して組み立てるため、ドットや特殊文字を含めない前提を保つ。
 
-## 4. コーディング規約（Biome 準拠）
+## 5. コーディング規約（Biome 準拠）
 
 - シングルクォート（`quoteStyle: 'single'`）、スペースインデント。
 - 厳密等価（`===` / `!==`）を必須とし、nullish 比較のみ `== null` / `!= null` を許容。
 - 相対インポートは `.js` 拡張子を付与する。
 
-## 5. ゼロ依存スクリプトパターン
+## 6. ゼロ依存スクリプトパターン
 
 - `scripts/knowledge/*.ts` は `node:child_process`, `node:fs`, `node:path` 等の Node.js 標準モジュールのみで実装し、`tsx` で実行する。
 - 外部プロセス起動は `execFileSync`（配列引数）を使い、シェル文字列連結によるインジェクションやクォート崩れを防ぐ。

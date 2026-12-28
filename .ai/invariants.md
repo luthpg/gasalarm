@@ -21,11 +21,12 @@
 - `AGENTS.md`, `.ai/`, `.agents/`, `scripts/`, `tests/`, `playground/`, 各種設定ファイルが tarball に混入してはならない。
 - `package.json` や `tsdown.config.ts` を変更した際は `pnpm run build`（`publint` 含む）と `pnpm run pack:check` を必ず実行する。
 
-## 4. ESTree / Biome GritQL パリティ
+## 4. ESTree / Biome JS / Biome GritQL パリティ
 
-- ルール名・件数・重大度・メッセージ主旨・配列反復メソッド（`ARRAY_ITERATION_METHODS`）は `src/spec.ts` を SSoT とし、ESTree 実装（`src/estree/rules/`）と GritQL 生成（`scripts/generate-biome-plugins.ts`）の両方に反映する。
-- Biome 2.0〜2.5 互換のため、`dist/biome/rules/<rule>.grit` の出力パスと Biome 2.0+ 互換の GritQL 構文を維持する（2.6+ 専用機能のみへ移行して 2.0〜2.5 を切り捨てない）。なお GritQL 側の既知制約として、レキシカルスコープ解決を持たないため `no-unsupported-globals` はローカルシャドーイングと裸識別子の別名参照（`const E = TextEncoder` 等）に対応できず、`no-node-builtins` のインライン `type` 除外はテキストパターン判定のためコメント挟み込みや `import { type as alias }` のような `type` 名の値別名インポートを厳密に区別できない。
-- ルール変更時は `tests/fixtures/valid.ts` / `tests/fixtures/invalid.ts` と `tests/parity.test.ts` で Oxlint・ESLint・Biome の 3 リンター双方の検出件数・行番号パリティを検証する。
+- ルール名・件数・重大度・メッセージ主旨・配列反復メソッド（`ARRAY_ITERATION_METHODS`）は `src/spec.ts` を SSoT とし、ESTree 実装（`src/estree/rules/`）・Biome JS プラグイン実装（`src/biome/rules/` → `dist/biome/js/<rule>.js`）・GritQL 生成（`scripts/generate-biome-plugins.ts` → `dist/biome/rules/<rule>.grit`）の 3 実装系統に反映する。
+- `@biomejs/runtime` は型チェック専用の `devDependencies` にのみ配置し、`tsdown.config.ts` で `deps.neverBundle: ['@biomejs/runtime/plugin']` と単一ファイルバンドルを設定することでランタイム依存ゼロ（`dependencies` 空）を維持する。
+- Biome 2.0〜2.5 互換および Developer Preview フォールバック（`*-grit`）のため、`dist/biome/rules/<rule>.grit`・`dist/biome/preset.json` の出力パスと Biome 2.0+ 互換の GritQL 構文を維持する（2.6+ JS プラグインのみへ移行して 2.0〜2.5 を切り捨てない）。GritQL 版の既知制約（`no-unsupported-globals` のローカルシャドーイング／裸識別子エイリアス非対応、`no-node-builtins` のコメント挟み込みや `type` 名値インポートのテキスト判定限界）は Biome 2.6+ 標準の JS プラグインで解消済み。
+- ルール変更時は `tests/fixtures/valid.ts` / `tests/fixtures/invalid.ts` と `tests/parity.test.ts` で Oxlint・ESLint・Biome JS・Biome GritQL の 4 系統パリティを検証する。
 
 ## 5. セキュリティ
 
