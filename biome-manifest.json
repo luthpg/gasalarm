@@ -39,6 +39,15 @@
         "no-illegal-gas-run-args": "./dist/biome/js/no-illegal-gas-run-args.js"
       },
       {
+        "no-api-in-loop-strict": "./dist/biome/js/strict/no-api-in-loop.js"
+      },
+      {
+        "no-top-level-side-effects-strict": "./dist/biome/js/strict/no-top-level-side-effects.js"
+      },
+      {
+        "no-simple-trigger-user-identity-strict": "./dist/biome/js/strict/no-simple-trigger-user-identity.js"
+      },
+      {
         "no-unsupported-globals-grit": "./dist/biome/rules/no-unsupported-globals.grit"
       },
       {
@@ -73,6 +82,15 @@
       },
       {
         "no-illegal-gas-run-args-grit": "./dist/biome/rules/no-illegal-gas-run-args.grit"
+      },
+      {
+        "no-api-in-loop-strict-grit": "./dist/biome/rules/strict/no-api-in-loop.grit"
+      },
+      {
+        "no-top-level-side-effects-strict-grit": "./dist/biome/rules/strict/no-top-level-side-effects.grit"
+      },
+      {
+        "no-simple-trigger-user-identity-strict-grit": "./dist/biome/rules/strict/no-simple-trigger-user-identity.grit"
       }
     ],
     "presets": {
@@ -88,6 +106,32 @@
         "no-simple-trigger-restricted-api",
         "no-simple-trigger-user-identity"
       ],
+      "strict": [
+        "no-unsupported-globals",
+        "no-node-builtins",
+        "no-private-fields",
+        "no-static-class-fields",
+        "no-async-trigger",
+        "no-api-in-loop-strict",
+        "no-unsupported-syntax",
+        "no-top-level-side-effects-strict",
+        "no-simple-trigger-restricted-api",
+        "no-simple-trigger-user-identity-strict"
+      ],
+      "standalone": [
+        "no-unsupported-globals",
+        "no-node-builtins",
+        "no-private-fields",
+        "no-static-class-fields",
+        "no-async-trigger",
+        "no-api-in-loop",
+        "no-unsupported-syntax",
+        "no-top-level-side-effects",
+        "no-simple-trigger-restricted-api",
+        "no-simple-trigger-user-identity",
+        "no-container-bound-api"
+      ],
+      "client": ["no-illegal-gas-run-args"],
       "recommended-grit": [
         "no-unsupported-globals-grit",
         "no-node-builtins-grit",
@@ -99,12 +143,47 @@
         "no-top-level-side-effects-grit",
         "no-simple-trigger-restricted-api-grit",
         "no-simple-trigger-user-identity-grit"
-      ]
+      ],
+      "strict-grit": [
+        "no-unsupported-globals-grit",
+        "no-node-builtins-grit",
+        "no-private-fields-grit",
+        "no-static-class-fields-grit",
+        "no-async-trigger-grit",
+        "no-api-in-loop-strict-grit",
+        "no-unsupported-syntax-grit",
+        "no-top-level-side-effects-strict-grit",
+        "no-simple-trigger-restricted-api-grit",
+        "no-simple-trigger-user-identity-strict-grit"
+      ],
+      "standalone-grit": [
+        "no-unsupported-globals-grit",
+        "no-node-builtins-grit",
+        "no-private-fields-grit",
+        "no-static-class-fields-grit",
+        "no-async-trigger-grit",
+        "no-api-in-loop-grit",
+        "no-unsupported-syntax-grit",
+        "no-top-level-side-effects-grit",
+        "no-simple-trigger-restricted-api-grit",
+        "no-simple-trigger-user-identity-grit",
+        "no-container-bound-api-grit"
+      ],
+      "client-grit": ["no-illegal-gas-run-args-grit"]
     }
   },
   "configs": [
     {
       "recommended": "./dist/biome/preset.json"
+    },
+    {
+      "strict": "./dist/biome/preset-strict.json"
+    },
+    {
+      "standalone": "./dist/biome/preset-standalone.json"
+    },
+    {
+      "client": "./dist/biome/preset-client.json"
     }
   ]
 }

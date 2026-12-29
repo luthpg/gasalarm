@@ -7,9 +7,13 @@ export default [
     languageOptions: {
       parser: tseslint.parser,
     },
+    plugins: {
+      gasalarm,
+    },
+    rules: gasalarm.configs.client.rules,
   },
   {
-    files: ['src/server/**/*.{ts,js}'],
+    files: ['src/server/**/*.{ts,js}', 'src/shared/**/*.{ts,js}'],
     languageOptions: {
       parser: tseslint.parser,
     },

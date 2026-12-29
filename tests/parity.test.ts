@@ -1956,6 +1956,297 @@ export function shadowedDate(Date: new () => unknown) {
     );
   });
 
+  it('enforces all 4 presets (recommended, strict, standalone, client) and severity elevation across Oxlint, ESLint, Biome JS, and Biome GritQL', () => {
+    const presetWorkspace = join(tempDir, 'presets-workspace');
+    mkdirSync(join(presetWorkspace, 'node_modules', '@ciderjs'), {
+      recursive: true,
+    });
+    symlinkSync(
+      ROOT,
+      join(presetWorkspace, 'node_modules', '@ciderjs', 'gasalarm'),
+      'junction',
+    );
+
+    const serverProbe = join(presetWorkspace, 'server-probe.ts');
+    writeFileSync(
+      serverProbe,
+      `const cached = PropertiesService.getScriptProperties().getProperty('k');
+export function slow(r: { getValue(): unknown }) {
+  for (let i = 0; i < 3; i++) {
+    r.getValue();
+  }
+  return cached;
+}
+export function onOpen() {
+  return Session.getActiveUser().getEmail();
+}
+export function bound() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+`,
+      'utf8',
+    );
+
+    const clientProbe = join(presetWorkspace, 'client-probe.ts');
+    writeFileSync(
+      clientProbe,
+      `declare const google: any;
+export class ClientWidget {
+  #token = 'ok';
+  async load() {
+    return fetch('/api', { headers: { Authorization: this.#token } });
+  }
+}
+export function send() {
+  google.script.run.save(new Date());
+  google.script.run.save(() => {});
+}
+`,
+      'utf8',
+    );
+
+    type NormDiag = { line: number; severity: 'error' | 'warn' | 'info' };
+    const sortDiags = (list: NormDiag[]): NormDiag[] =>
+      [...list].sort(
+        (a, b) => a.line - b.line || a.severity.localeCompare(b.severity),
+      );
+
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+
+    const runOxlintPreset = (
+      presetName: 'recommended' | 'strict' | 'standalone' | 'client',
+      filePath: string,
+    ): NormDiag[] => {
+      const cfgPath = join(presetWorkspace, `oxlint.${presetName}.config.mjs`);
+      writeFileSync(
+        cfgPath,
+        `import gasalarm from '${pluginUrl}';
+export default {
+  categories: { correctness: 'off' },
+  jsPlugins: ['${resolve(ROOT, 'dist', 'index.mjs').replaceAll('\\', '\\\\')}'],
+  rules: gasalarm.configs.${presetName}.rules,
+};
+`,
+        'utf8',
+      );
+      const res = runCommand(
+        OXLINT_BIN,
+        ['-c', cfgPath, '--format=json', filePath],
+        presetWorkspace,
+      );
+      const parsed = JSON.parse(res.stdout) as {
+        diagnostics: Array<{
+          code?: string;
+          severity?: string;
+          labels?: Array<{ span?: { line?: number } }>;
+        }>;
+      };
+      return sortDiags(
+        parsed.diagnostics
+          .filter((d) => d.code?.includes(PLUGIN_NAME))
+          .map((d) => ({
+            line: d.labels?.[0]?.span?.line ?? 0,
+            severity: d.severity === 'warning' ? 'warn' : 'error',
+          })),
+      );
+    };
+
+    const runEslintPreset = (
+      presetName: 'recommended' | 'strict' | 'standalone' | 'client',
+      filePath: string,
+    ): NormDiag[] => {
+      const cfgPath = join(presetWorkspace, `eslint.${presetName}.config.mjs`);
+      writeFileSync(
+        cfgPath,
+        `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: gasalarm.configs.${presetName}.rules,
+  },
+];
+`,
+        'utf8',
+      );
+      const res = runCommand(
+        ESLINT_BIN,
+        ['-c', cfgPath, '--format', 'json', filePath],
+        presetWorkspace,
+      );
+      const parsed = JSON.parse(res.stdout) as Array<{
+        messages: Array<{
+          ruleId: string | null;
+          line: number;
+          severity: number;
+        }>;
+      }>;
+      return sortDiags(
+        parsed.flatMap((file) =>
+          file.messages
+            .filter((m) => m.ruleId?.startsWith(`${PLUGIN_NAME}/`))
+            .map((m) => ({
+              line: m.line,
+              severity: m.severity === 2 ? 'error' : 'warn',
+            })),
+        ),
+      );
+    };
+
+    const runBiomePreset = (
+      specifier: string,
+      filePath: string,
+      mode: 'plugin' | 'extends' = 'plugin',
+    ): NormDiag[] => {
+      const safeName = specifier.replace(/[^a-z0-9]/gi, '_');
+      const cfgPath = join(presetWorkspace, `biome.${mode}.${safeName}.json`);
+      const cfg =
+        mode === 'plugin'
+          ? {
+              root: true,
+              linter: { enabled: true, rules: { preset: 'none' } },
+              plugins: [specifier],
+            }
+          : {
+              root: true,
+              extends: [specifier],
+              linter: { enabled: true, rules: { preset: 'none' } },
+            };
+      writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+      const res = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', cfgPath, '--reporter=rdjson', filePath],
+        presetWorkspace,
+      );
+      const parsed = JSON.parse(res.stdout) as {
+        diagnostics: Array<{
+          severity?: string;
+          location?: { range?: { start?: { line?: number } } };
+        }>;
+      };
+      return sortDiags(
+        parsed.diagnostics.map((d) => ({
+          line: d.location?.range?.start?.line ?? 0,
+          severity:
+            d.severity === 'ERROR'
+              ? 'error'
+              : d.severity === 'WARNING'
+                ? 'warn'
+                : 'info',
+        })),
+      );
+    };
+
+    // 1. recommended: L1 (warn), L4 (warn); Biome also emits L9 (info)
+    const expectedRecommendedEstree: NormDiag[] = [
+      { line: 1, severity: 'warn' },
+      { line: 4, severity: 'warn' },
+    ];
+    const expectedRecommendedBiome: NormDiag[] = [
+      { line: 1, severity: 'warn' },
+      { line: 4, severity: 'warn' },
+      { line: 9, severity: 'info' },
+    ];
+    expect(runOxlintPreset('recommended', serverProbe)).toEqual(
+      expectedRecommendedEstree,
+    );
+    expect(runEslintPreset('recommended', serverProbe)).toEqual(
+      expectedRecommendedEstree,
+    );
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/recommended', serverProbe),
+    ).toEqual(expectedRecommendedBiome);
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/recommended-grit', serverProbe),
+    ).toEqual(expectedRecommendedBiome);
+
+    // 2. strict: L1 (error), L4 (error), L9 (warn) — identical across all 4 engines!
+    const expectedStrict: NormDiag[] = [
+      { line: 1, severity: 'error' },
+      { line: 4, severity: 'error' },
+      { line: 9, severity: 'warn' },
+    ];
+    expect(runOxlintPreset('strict', serverProbe)).toEqual(expectedStrict);
+    expect(runEslintPreset('strict', serverProbe)).toEqual(expectedStrict);
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/strict', serverProbe),
+    ).toEqual(expectedStrict);
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/strict-grit', serverProbe),
+    ).toEqual(expectedStrict);
+    expect(
+      runBiomePreset(
+        '@ciderjs/gasalarm/configs/strict',
+        serverProbe,
+        'extends',
+      ),
+    ).toEqual(expectedStrict);
+
+    // 3. standalone: recommended + L12 no-container-bound-api (error)
+    const expectedStandaloneEstree: NormDiag[] = [
+      { line: 1, severity: 'warn' },
+      { line: 4, severity: 'warn' },
+      { line: 12, severity: 'error' },
+    ];
+    const expectedStandaloneBiome: NormDiag[] = [
+      { line: 1, severity: 'warn' },
+      { line: 4, severity: 'warn' },
+      { line: 9, severity: 'info' },
+      { line: 12, severity: 'error' },
+    ];
+    expect(runOxlintPreset('standalone', serverProbe)).toEqual(
+      expectedStandaloneEstree,
+    );
+    expect(runEslintPreset('standalone', serverProbe)).toEqual(
+      expectedStandaloneEstree,
+    );
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/standalone', serverProbe),
+    ).toEqual(expectedStandaloneBiome);
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/standalone-grit', serverProbe),
+    ).toEqual(expectedStandaloneBiome);
+    expect(
+      runBiomePreset(
+        '@ciderjs/gasalarm/configs/standalone',
+        serverProbe,
+        'extends',
+      ),
+    ).toEqual(expectedStandaloneBiome);
+
+    // 4. client: allows browser APIs (#token, fetch) and catches L9 + L10 (error) across all 4 engines
+    const expectedClient: NormDiag[] = [
+      { line: 9, severity: 'error' },
+      { line: 10, severity: 'error' },
+    ];
+    expect(runOxlintPreset('client', clientProbe)).toEqual(expectedClient);
+    expect(runEslintPreset('client', clientProbe)).toEqual(expectedClient);
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/client', clientProbe),
+    ).toEqual(expectedClient);
+    expect(
+      runBiomePreset('@ciderjs/gasalarm/presets/client-grit', clientProbe),
+    ).toEqual(expectedClient);
+    expect(
+      runBiomePreset(
+        '@ciderjs/gasalarm/configs/client',
+        clientProbe,
+        'extends',
+      ),
+    ).toEqual(expectedClient);
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
     const PLAYGROUND_CORE_RULES = [
       'no-unsupported-globals',
@@ -1966,7 +2257,7 @@ export function shadowedDate(Date: new () => unknown) {
       'no-api-in-loop',
     ] as const;
 
-    it('Oxlint overrides allow browser APIs in src/client and catch GAS violations in src/server', () => {
+    it('Oxlint overrides allow browser APIs in src/client, catch GAS violations in src/server + src/shared, and catch client google.script.run violations', () => {
       const okRes = runCommand(
         OXLINT_BIN,
         [
@@ -1975,6 +2266,7 @@ export function shadowedDate(Date: new () => unknown) {
           '--format=json',
           'src/client/app.ts',
           'src/server/valid.ts',
+          'src/shared/valid.ts',
         ],
         PLAYGROUND_DIR,
       );
@@ -1993,9 +2285,39 @@ export function shadowedDate(Date: new () => unknown) {
       for (const rule of PLAYGROUND_CORE_RULES) {
         expect(Array.from(codes).some((c) => c.includes(rule))).toBe(true);
       }
+
+      const sharedBadRes = runCommand(
+        OXLINT_BIN,
+        ['-c', 'oxlint.config.ts', '--format=json', 'src/shared/invalid.ts'],
+        PLAYGROUND_DIR,
+      );
+      expect(sharedBadRes.status).not.toBe(0);
+      const sharedParsed = JSON.parse(sharedBadRes.output) as {
+        diagnostics: Array<{ code: string }>;
+      };
+      expect(
+        sharedParsed.diagnostics.some((d) =>
+          d.code.includes('no-unsupported-globals'),
+        ),
+      ).toBe(true);
+
+      const clientBadRes = runCommand(
+        OXLINT_BIN,
+        ['-c', 'oxlint.config.ts', '--format=json', 'src/client/invalid.ts'],
+        PLAYGROUND_DIR,
+      );
+      expect(clientBadRes.status).not.toBe(0);
+      const clientParsed = JSON.parse(clientBadRes.output) as {
+        diagnostics: Array<{ code: string }>;
+      };
+      expect(
+        clientParsed.diagnostics.filter((d) =>
+          d.code.includes('no-illegal-gas-run-args'),
+        ),
+      ).toHaveLength(2);
     });
 
-    it('Biome manifest JS preset with includes allows src/client and catches all 6 rules in src/server', () => {
+    it('Biome manifest JS presets with includes allow valid files and catch server, shared, and client violations', () => {
       const okRes = runCommand(
         BIOME_BIN,
         [
@@ -2004,6 +2326,7 @@ export function shadowedDate(Date: new () => unknown) {
           'biome.json',
           'src/client/app.ts',
           'src/server/valid.ts',
+          'src/shared/valid.ts',
         ],
         PLAYGROUND_DIR,
       );
@@ -2027,9 +2350,30 @@ export function shadowedDate(Date: new () => unknown) {
       expect(badRes.output).toContain(
         "Avoid calling 'getValue()' inside a loop",
       );
+
+      const sharedBadRes = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', 'biome.json', 'src/shared/invalid.ts'],
+        PLAYGROUND_DIR,
+      );
+      expect(sharedBadRes.status).not.toBe(0);
+      expect(sharedBadRes.output).toContain("Global 'URL' is unavailable");
+
+      const clientBadRes = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', 'biome.json', 'src/client/invalid.ts'],
+        PLAYGROUND_DIR,
+      );
+      expect(clientBadRes.status).not.toBe(0);
+      expect(clientBadRes.output).toContain(
+        "Passing a 'Date' instance to 'google.script.run'",
+      );
+      expect(clientBadRes.output).toContain(
+        "Passing a function or method to 'google.script.run'",
+      );
     });
 
-    it('Biome manifest GritQL fallback preset (recommended-grit) allows src/client and catches all 6 rules in src/server', () => {
+    it('Biome manifest GritQL fallback presets (recommended-grit + client-grit) allow valid files and catch server, shared, and client violations', () => {
       const gritWorkspace = join(tempDir, 'playground-grit');
       mkdirSync(join(gritWorkspace, 'node_modules', '@ciderjs'), {
         recursive: true,
@@ -2056,7 +2400,11 @@ export function shadowedDate(Date: new () => unknown) {
             plugins: [
               {
                 path: '@ciderjs/gasalarm/presets/recommended-grit',
-                includes: ['src/server/**'],
+                includes: ['src/server/**', 'src/shared/**'],
+              },
+              {
+                path: '@ciderjs/gasalarm/presets/client-grit',
+                includes: ['src/client/**'],
               },
             ],
           },
@@ -2074,6 +2422,7 @@ export function shadowedDate(Date: new () => unknown) {
           'biome.json',
           'src/client/app.ts',
           'src/server/valid.ts',
+          'src/shared/valid.ts',
         ],
         gritWorkspace,
       );
@@ -2093,12 +2442,39 @@ export function shadowedDate(Date: new () => unknown) {
       expect(badRes.output).toContain(
         'Avoid calling single-cell/single-row GAS APIs inside a loop',
       );
+
+      const sharedBadRes = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', 'biome.json', 'src/shared/invalid.ts'],
+        gritWorkspace,
+      );
+      expect(sharedBadRes.status).not.toBe(0);
+      expect(sharedBadRes.output).toContain("Global 'URL' is unavailable");
+
+      const clientBadRes = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', 'biome.json', 'src/client/invalid.ts'],
+        gritWorkspace,
+      );
+      expect(clientBadRes.status).not.toBe(0);
+      expect(clientBadRes.output).toContain(
+        "Passing a 'Date' instance to 'google.script.run'",
+      );
+      expect(clientBadRes.output).toContain(
+        "Passing a function or method to 'google.script.run'",
+      );
     });
 
-    it('ESLint flat config allows browser APIs in src/client and catches all 6 rules in src/server', () => {
+    it('ESLint flat config allows valid files and catches server, shared, and client violations', () => {
       const okRes = runCommand(
         ESLINT_BIN,
-        ['--format', 'json', 'src/client/app.ts', 'src/server/valid.ts'],
+        [
+          '--format',
+          'json',
+          'src/client/app.ts',
+          'src/server/valid.ts',
+          'src/shared/valid.ts',
+        ],
         PLAYGROUND_DIR,
       );
       expect(okRes.status, okRes.output).toBe(0);
@@ -2125,6 +2501,40 @@ export function shadowedDate(Date: new () => unknown) {
           `Expected ESLint to report ${PLUGIN_NAME}/${rule}, got: ${Array.from(ruleIds).join(', ')}`,
         ).toBe(true);
       }
+
+      const sharedBadRes = runCommand(
+        ESLINT_BIN,
+        ['--format', 'json', 'src/shared/invalid.ts'],
+        PLAYGROUND_DIR,
+      );
+      expect(sharedBadRes.status).not.toBe(0);
+      const sharedParsed = JSON.parse(sharedBadRes.output) as Array<{
+        messages: Array<{ ruleId: string | null }>;
+      }>;
+      expect(
+        sharedParsed.some((file) =>
+          file.messages.some(
+            (m) => m.ruleId === `${PLUGIN_NAME}/no-unsupported-globals`,
+          ),
+        ),
+      ).toBe(true);
+
+      const clientBadRes = runCommand(
+        ESLINT_BIN,
+        ['--format', 'json', 'src/client/invalid.ts'],
+        PLAYGROUND_DIR,
+      );
+      expect(clientBadRes.status).not.toBe(0);
+      const clientParsed = JSON.parse(clientBadRes.output) as Array<{
+        messages: Array<{ ruleId: string | null }>;
+      }>;
+      expect(
+        clientParsed.flatMap((file) =>
+          file.messages.filter(
+            (m) => m.ruleId === `${PLUGIN_NAME}/no-illegal-gas-run-args`,
+          ),
+        ),
+      ).toHaveLength(2);
     });
   });
 });

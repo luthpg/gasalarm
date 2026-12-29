@@ -10,7 +10,11 @@
 	"plugins": [
 		{
 			"path": "@ciderjs/gasalarm/presets/recommended",
-			"includes": ["src/server/**"]
+			"includes": ["src/server/**", "src/shared/**"]
+		},
+		{
+			"path": "@ciderjs/gasalarm/presets/client",
+			"includes": ["src/client/**"]
 		}
 	]
 }
