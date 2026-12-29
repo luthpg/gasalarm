@@ -1894,7 +1894,15 @@ export function clientCalls(cond: boolean, items: number[]) {
   google.script.run.save(new (window).Date());
   google.script.run.save(new (<any>Date)());
   google.script.run.save(new (SafeBox)(new Date()));
-  return [r1, r2, r3];
+  // Assignment expressions are opaque boundaries across all 4 engines (matches ESTree / Biome JS)
+  let assignedDate: unknown;
+  let assignedFn: unknown;
+  let assignedStr = '';
+  google.script.run.save(({ assignedDate = new (Date)() } = {}));
+  google.script.run.save(({ assignedFn = () => {} } = {}));
+  google.script.run.save(([assignedDate = new Date()] = []));
+  google.script.run.save((assignedStr += new Date() as any));
+  return [r1, r2, r3, assignedDate, assignedFn, assignedStr];
 }
 `,
       'utf8',

@@ -700,7 +700,8 @@ pattern gas_run_arg_barrier() {
     JsFunctionDeclaration(),
     JsTemplateExpression(),
     JsBinaryExpression(),
-    JsUnaryExpression()
+    JsUnaryExpression(),
+    JsAssignmentExpression()
   }
 }
 
