@@ -1881,6 +1881,19 @@ export function clientCalls(cond: boolean, items: number[]) {
   (google.script.run.withUserObject)({ d: new Date(), cb: () => {} }).save('ok');
   google.script.run.save(new SafeBox(new Date()));
   google.script.run.save(new SafeBox(() => {}));
+  // Inner transparent wrappers on receiver and Date constructor callee
+  (google.script).run.save(new Date());
+  (google).script.run.save(new Date());
+  google.script!.run.save(new Date());
+  (window).google.script.run.save(new Date());
+  (window.google).script.run.save(new Date());
+  (globalThis as any).google.script.run.save(new Date());
+  google.script.run.save(new (Date)());
+  google.script.run.save(new (Date as any)());
+  google.script.run.save(new (window.Date)());
+  google.script.run.save(new (window).Date());
+  google.script.run.save(new (<any>Date)());
+  google.script.run.save(new (SafeBox)(new Date()));
   return [r1, r2, r3];
 }
 `,
@@ -1888,7 +1901,7 @@ export function clientCalls(cond: boolean, items: number[]) {
     );
     const expectedFour = [
       3, 4, 5, 6, 7, 18, 19, 20, 21, 22, 23, 24, 25, 28, 35, 36, 37, 38, 39, 43,
-      44, 45, 48, 49, 50, 51,
+      44, 45, 48, 49, 50, 51, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
     ];
     expect(getOxlintLines(gasRunOxCfg, gasRunFourFile)).toEqual(expectedFour);
     expect(getEslintLines(gasRunEsCfg, gasRunFourFile)).toEqual(expectedFour);

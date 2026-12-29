@@ -628,53 +628,62 @@ ${containerBoundBranches}
 writeRule('no-container-bound-api', containerBoundApiGrit);
 
 // 12. no-illegal-gas-run-args (opt-in client-side rule)
+function transparentWrappedGritPattern(
+  name: string,
+  baseBranches: readonly string[],
+): string {
+  const branches = [
+    ...baseBranches,
+    `JsParenthesizedExpression(expression = ${name}())`,
+    `TsAsExpression(expression = ${name}())`,
+    `TsSatisfiesExpression(expression = ${name}())`,
+    `TsNonNullAssertionExpression(expression = ${name}())`,
+    `TsTypeAssertionExpression(expression = ${name}())`,
+  ];
+  return `pattern ${name}() {\n  or {\n    ${branches.join(',\n    ')}\n  }\n}`;
+}
+
 const gasRunBuilderOr = GAS_RUN_BUILDER_METHODS.map((m) => `\`${m}\``).join(
   ', ',
 );
 const illegalGasRunArgsGrit = `
 language js(typescript);
 
-pattern unwrap_gas_run_receiver() {
-  or {
-    \`google.script.run\`,
-    \`window.google.script.run\`,
-    \`globalThis.google.script.run\`,
-    JsParenthesizedExpression(expression = unwrap_gas_run_receiver()),
-    TsAsExpression(expression = unwrap_gas_run_receiver()),
-    TsSatisfiesExpression(expression = unwrap_gas_run_receiver()),
-    TsNonNullAssertionExpression(expression = unwrap_gas_run_receiver()),
-    TsTypeAssertionExpression(expression = unwrap_gas_run_receiver()),
-    JsCallExpression(callee = is_gas_run_builder_callee())
-  }
-}
+${transparentWrappedGritPattern('unwrap_window_or_global', [
+  '`window`',
+  '`globalThis`',
+])}
 
-pattern is_gas_run_builder_callee() {
-  or {
-    JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = or { ${gasRunBuilderOr} }),
-    JsParenthesizedExpression(expression = is_gas_run_builder_callee()),
-    TsAsExpression(expression = is_gas_run_builder_callee()),
-    TsSatisfiesExpression(expression = is_gas_run_builder_callee()),
-    TsNonNullAssertionExpression(expression = is_gas_run_builder_callee()),
-    TsTypeAssertionExpression(expression = is_gas_run_builder_callee())
-  }
-}
+${transparentWrappedGritPattern('unwrap_google_obj', [
+  '`google`',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `google`)',
+])}
 
-pattern is_terminal_gas_run_callee() {
-  or {
-    JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = $m) where {
-      not $m <: or { ${gasRunBuilderOr} }
-    },
-    JsParenthesizedExpression(expression = is_terminal_gas_run_callee()),
-    TsAsExpression(expression = is_terminal_gas_run_callee()),
-    TsSatisfiesExpression(expression = is_terminal_gas_run_callee()),
-    TsNonNullAssertionExpression(expression = is_terminal_gas_run_callee()),
-    TsTypeAssertionExpression(expression = is_terminal_gas_run_callee())
-  }
-}
+${transparentWrappedGritPattern('unwrap_google_script', [
+  'JsStaticMemberExpression(object = unwrap_google_obj(), member = `script`)',
+])}
+
+${transparentWrappedGritPattern('unwrap_gas_run_receiver', [
+  'JsStaticMemberExpression(object = unwrap_google_script(), member = `run`)',
+  'JsCallExpression(callee = is_gas_run_builder_callee())',
+])}
+
+${transparentWrappedGritPattern('is_gas_run_builder_callee', [
+  `JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = or { ${gasRunBuilderOr} })`,
+])}
+
+${transparentWrappedGritPattern('is_terminal_gas_run_callee', [
+  `JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = $m) where {\n      not $m <: or { ${gasRunBuilderOr} }\n    }`,
+])}
 
 pattern is_terminal_gas_run_call() {
   JsCallExpression(callee = is_terminal_gas_run_callee())
 }
+
+${transparentWrappedGritPattern('unwrap_date_callee', [
+  '`Date`',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `Date`)',
+])}
 
 pattern gas_run_arg_barrier() {
   or {
@@ -710,7 +719,7 @@ pattern is_object_spread() {
 }
 
 or {
-  JsNewExpression(callee = or { \`Date\`, \`window.Date\`, \`globalThis.Date\` }) as $bad where {
+  JsNewExpression(callee = unwrap_date_callee()) as $bad where {
     $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
     not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
     not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
