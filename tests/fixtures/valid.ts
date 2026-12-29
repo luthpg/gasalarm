@@ -97,3 +97,22 @@ export function validRegexes() {
   const r2 = new RegExp('[a-z]', 'u');
   return [r1, r2];
 }
+
+export type ValidFetchAliases = {
+  headers: Headers;
+  request: Request;
+  response: Response;
+  signal: AbortSignal;
+};
+
+export function validModernTypeAnnotations(
+  h: Headers,
+  req: Request,
+  res: Response,
+  sig: AbortSignal,
+) {
+  if (typeof structuredClone !== 'undefined') {
+    return [h, req, res, sig];
+  }
+  return [h, req, res, sig];
+}
