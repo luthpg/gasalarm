@@ -873,11 +873,11 @@ const manifest = {
     { client: './dist/biome/preset-client.json' },
   ],
 };
-writeFileSync(
-  resolve('biome-manifest.json'),
-  `${JSON.stringify(manifest, null, 2)}\n`,
-  'utf8',
-);
+const manifestJson = `${JSON.stringify(manifest, null, 2).replace(
+  /\[\n\s+("[^"\n]+")\n\s+\]/g,
+  '[$1]',
+)}\n`;
+writeFileSync(resolve('biome-manifest.json'), manifestJson, 'utf8');
 
 console.log(
   `Generated ${RULE_NAMES.length} Biome GritQL plugins (+ ${strictElevatedRuleNames.length} strict variants), 4 preset configs, and dual JS/GritQL biome-manifest.json`,

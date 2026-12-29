@@ -131,9 +131,7 @@
         "no-simple-trigger-user-identity",
         "no-container-bound-api"
       ],
-      "client": [
-        "no-illegal-gas-run-args"
-      ],
+      "client": ["no-illegal-gas-run-args"],
       "recommended-grit": [
         "no-unsupported-globals-grit",
         "no-node-builtins-grit",
@@ -171,9 +169,7 @@
         "no-simple-trigger-user-identity-grit",
         "no-container-bound-api-grit"
       ],
-      "client-grit": [
-        "no-illegal-gas-run-args-grit"
-      ]
+      "client-grit": ["no-illegal-gas-run-args-grit"]
     }
   },
   "configs": [
