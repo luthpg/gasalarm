@@ -192,4 +192,4 @@ rules: {
 
 ## License
 
-MIT
+[MIT](./LICENSE)

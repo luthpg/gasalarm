@@ -17,7 +17,7 @@
 ### `files` ホワイトリスト漏れと tarball 汚染
 
 - **NG**: `package.json` の `"files"` を削除する、または `"."` や `"scripts"` を含める。
-- **OK**: `"files": ["dist", "biome-manifest.json", "README.md"]` を維持し、設定変更時は `pnpm run pack:check` で実測する。
+- **OK**: `"files": ["dist", "biome-manifest.json", "README.md", "LICENSE"]` を維持し、設定変更時は `pnpm run pack:check` で実測する。
 - **理由**: `.ai/`, `.agents/`, `AGENTS.md`, `scripts/`, `tests/` が npm 公開物に混入するのを防ぐため。
 - **参照**: `package.json`, `.ai/invariants.md`
 
