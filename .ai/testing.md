@@ -8,7 +8,7 @@
 | 型チェック | `pnpm run typecheck` | `tsc --noEmit`（`src`, `scripts`, `tests`, `*.ts`） |
 | ビルド & 梱包 lint | `pnpm run build` | `tsdown` → `generate:biome` → `publint` |
 | パリティテスト | `pnpm run test` | `tests/parity.test.ts`（`dist/` に対する Oxlint / ESLint / Biome JS / Biome GritQL の検出件数・行番号パリティ検証） |
-| Tarball 確認 | `pnpm run pack:check` | `npm pack --dry-run --ignore-scripts`（`dist/`, `biome-manifest.json`, `README.md`, `package.json` のみか） |
+| Tarball 確認 | `pnpm run pack:check` | `npm pack --dry-run --ignore-scripts`（`dist/`, `biome-manifest.json`, `README.md`, `LICENSE`, `package.json` のみか） |
 | ナレッジ検証 | `pnpm run check:knowledge` | ドキュメント参照切れ 0 件 |
 | Doc-Sync 検証 | `pnpm run check:doc-sync` | 変更に対する同期漏れ確認 |
 

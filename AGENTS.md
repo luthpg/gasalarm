@@ -6,7 +6,7 @@
 - **提案と合意の分離（先走り実装禁止）**: 調査・相談指示、方針変更（replan）、公開 API の破壊的変更、外部レビュー指摘対応時は、分析と方針案の提示のみで停止し、ユーザーの明示承認後に着手する。
 - **Public API & SemVer 保護**: `package.json` の `exports`・公開関数シグネチャ・公開型・ルール仕様（`src/spec.ts`）・デフォルト重要度の破壊的変更は、明示合意と移行ガイドなしに行わない。
 - **テスト失敗時の実装独断改変禁止**: まずテスト側・仕様契約（ESTree / GritQL パリティ含む）を確認し、実装修正が必要な場合は事象・原因・修正案を報告して合意を得る。
-- **Tarball クリーン性（公開物汚染禁止）**: `.ai/`, `.agents/`, `AGENTS.md`, `scripts/`, `tests/`, `playground/` が npm 公開物に含まれないよう `package.json` の `"files"` ホワイトリスト（`["dist", "biome-manifest.json", "README.md"]`）を維持する。
+- **Tarball クリーン性（公開物汚染禁止）**: `.ai/`, `.agents/`, `AGENTS.md`, `scripts/`, `tests/`, `playground/` が npm 公開物に含まれないよう `package.json` の `"files"` ホワイトリスト（`["dist", "biome-manifest.json", "README.md", "LICENSE"]`）を維持する。
 - **Single Source of Truth & KISS**: ルール定義の根拠を `src/spec.ts` に一本化し、冗長な互換ラッパーや二重実装を禁止する。公開境界は `package.json` の `exports` と `src/index.ts` / `src/spec.ts` に集約する。
 - **機密ファイル閲覧・編集禁止**: `.env` / `.env.*` / `.npmrc`（トークン記載時）はツールで閲覧・編集しない。
 - **コミット前ゲート**: `pnpm run ci`（`lint`, `typecheck`, `build`（`publint` 含む）, `test`, `check:knowledge`）・`pnpm run pack:check`・`pnpm run check:doc-sync` を必ず通過させる。
