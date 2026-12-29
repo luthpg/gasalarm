@@ -4,6 +4,7 @@ import {
   ARRAY_ITERATION_METHODS,
   BIOME_INFO_RULE_NAMES,
   CONTAINER_BOUND_APIS,
+  GAS_RUN_BUILDER_METHODS,
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
@@ -626,7 +627,128 @@ ${containerBoundBranches}
 `;
 writeRule('no-container-bound-api', containerBoundApiGrit);
 
-// Biome recommended preset rules (9 shared recommended rules + 1 Biome info rule; excludes opt-in no-container-bound-api)
+// 12. no-illegal-gas-run-args (opt-in client-side rule)
+function transparentWrappedGritPattern(
+  name: string,
+  baseBranches: readonly string[],
+): string {
+  const branches = [
+    ...baseBranches,
+    `JsParenthesizedExpression(expression = ${name}())`,
+    `TsAsExpression(expression = ${name}())`,
+    `TsSatisfiesExpression(expression = ${name}())`,
+    `TsNonNullAssertionExpression(expression = ${name}())`,
+    `TsTypeAssertionExpression(expression = ${name}())`,
+  ];
+  return `pattern ${name}() {\n  or {\n    ${branches.join(',\n    ')}\n  }\n}`;
+}
+
+const gasRunBuilderOr = GAS_RUN_BUILDER_METHODS.map((m) => `\`${m}\``).join(
+  ', ',
+);
+const illegalGasRunArgsGrit = `
+language js(typescript);
+
+${transparentWrappedGritPattern('unwrap_window_or_global', [
+  '`window`',
+  '`globalThis`',
+])}
+
+${transparentWrappedGritPattern('unwrap_google_obj', [
+  '`google`',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `google`)',
+])}
+
+${transparentWrappedGritPattern('unwrap_google_script', [
+  'JsStaticMemberExpression(object = unwrap_google_obj(), member = `script`)',
+])}
+
+${transparentWrappedGritPattern('unwrap_gas_run_receiver', [
+  'JsStaticMemberExpression(object = unwrap_google_script(), member = `run`)',
+  'JsCallExpression(callee = is_gas_run_builder_callee())',
+])}
+
+${transparentWrappedGritPattern('is_gas_run_builder_callee', [
+  `JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = or { ${gasRunBuilderOr} })`,
+])}
+
+${transparentWrappedGritPattern('is_terminal_gas_run_callee', [
+  `JsStaticMemberExpression(object = unwrap_gas_run_receiver(), member = $m) where {\n      not $m <: or { ${gasRunBuilderOr} }\n    }`,
+])}
+
+pattern is_terminal_gas_run_call() {
+  JsCallExpression(callee = is_terminal_gas_run_callee())
+}
+
+${transparentWrappedGritPattern('unwrap_date_callee', [
+  '`Date`',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `Date`)',
+])}
+
+pattern gas_run_arg_barrier() {
+  or {
+    JsCallExpression(),
+    JsNewExpression(),
+    JsStaticMemberExpression(),
+    JsComputedMemberExpression(),
+    JsComputedMemberName(),
+    JsFunctionExpression(),
+    JsArrowFunctionExpression(),
+    JsMethodObjectMember(),
+    JsGetterObjectMember(),
+    JsSetterObjectMember(),
+    JsFunctionDeclaration(),
+    JsTemplateExpression(),
+    JsBinaryExpression(),
+    JsUnaryExpression(),
+    JsAssignmentExpression()
+  }
+}
+
+pattern is_non_value_position($bad) {
+  or {
+    \`$t ? $c : $a\` where { or { $bad <: $t, $bad <: within $t } },
+    \`$l && $r\` where { or { $bad <: $l, $bad <: within $l } },
+    JsSequenceExpression(left = $l) where { or { $bad <: $l, $bad <: within $l } }
+  }
+}
+
+pattern is_object_spread() {
+  JsSpread() as $sp where {
+    $sp <: within JsObjectExpression() until or { JsArrayExpression(), JsCallArguments() }
+  }
+}
+
+or {
+  JsNewExpression(callee = unwrap_date_callee()) as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.",
+      severity = "error"
+    )
+  },
+  or {
+    JsFunctionExpression(),
+    JsArrowFunctionExpression(),
+    JsMethodObjectMember()
+  } as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a function or method to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Only plain JSON-compatible values (excluding Date, functions, and circular references) can be sent; use '.withSuccessHandler()' / '.withFailureHandler()' for callbacks.",
+      severity = "error"
+    )
+  }
+}
+`;
+writeRule('no-illegal-gas-run-args', illegalGasRunArgsGrit);
+
+// Biome recommended preset rules (9 shared recommended rules + 1 Biome info rule; excludes opt-in no-container-bound-api and no-illegal-gas-run-args)
 const biomeRecommendedRules = [
   ...RECOMMENDED_RULE_NAMES,
   ...BIOME_INFO_RULE_NAMES,

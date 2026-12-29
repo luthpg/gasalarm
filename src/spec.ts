@@ -736,6 +736,20 @@ export const CONTAINER_BOUND_API_MAP = new Map<string, ContainerBoundApiSpec>(
   CONTAINER_BOUND_APIS.map((item) => [`${item.service}.${item.method}`, item]),
 );
 
+/**
+ * Builder/configuration methods on `google.script.run` that configure callbacks
+ * or client-side user objects rather than invoking a server-side GAS function.
+ */
+export const GAS_RUN_BUILDER_METHODS: readonly string[] = [
+  'withSuccessHandler',
+  'withFailureHandler',
+  'withUserObject',
+] as const;
+
+export const GAS_RUN_BUILDER_METHOD_SET = new Set<string>(
+  GAS_RUN_BUILDER_METHODS,
+);
+
 export const RULE_NAMES = [
   'no-unsupported-globals',
   'no-node-builtins',
@@ -748,6 +762,7 @@ export const RULE_NAMES = [
   'no-simple-trigger-restricted-api',
   'no-simple-trigger-user-identity',
   'no-container-bound-api',
+  'no-illegal-gas-run-args',
 ] as const;
 
 export type GasalarmRuleName = (typeof RULE_NAMES)[number];

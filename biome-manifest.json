@@ -36,6 +36,9 @@
         "no-container-bound-api": "./dist/biome/js/no-container-bound-api.js"
       },
       {
+        "no-illegal-gas-run-args": "./dist/biome/js/no-illegal-gas-run-args.js"
+      },
+      {
         "no-unsupported-globals-grit": "./dist/biome/rules/no-unsupported-globals.grit"
       },
       {
@@ -67,6 +70,9 @@
       },
       {
         "no-container-bound-api-grit": "./dist/biome/rules/no-container-bound-api.grit"
+      },
+      {
+        "no-illegal-gas-run-args-grit": "./dist/biome/rules/no-illegal-gas-run-args.grit"
       }
     ],
     "presets": {

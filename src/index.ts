@@ -1,6 +1,7 @@
 import { noApiInLoop } from './estree/rules/no-api-in-loop.js';
 import { noAsyncTrigger } from './estree/rules/no-async-trigger.js';
 import { noContainerBoundApi } from './estree/rules/no-container-bound-api.js';
+import { noIllegalGasRunArgs } from './estree/rules/no-illegal-gas-run-args.js';
 import { noNodeBuiltins } from './estree/rules/no-node-builtins.js';
 import { noPrivateFields } from './estree/rules/no-private-fields.js';
 import { noSimpleTriggerRestrictedApi } from './estree/rules/no-simple-trigger-restricted-api.js';
@@ -27,6 +28,7 @@ export const rules: Record<string, RuleModule> = {
   'no-simple-trigger-restricted-api': noSimpleTriggerRestrictedApi,
   'no-simple-trigger-user-identity': noSimpleTriggerUserIdentity,
   'no-container-bound-api': noContainerBoundApi,
+  'no-illegal-gas-run-args': noIllegalGasRunArgs,
 };
 
 export const recommendedRules: Record<string, 'error' | 'warn'> = {

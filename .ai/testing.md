@@ -18,7 +18,7 @@
 - **フィクスチャ規約**:
   - `tests/fixtures/valid.ts`: 誤検知（false positive）してはならない GAS 正常コード（シンプルトリガー許可 API・`Protection.addEditor`・`onInstall`/`onFormSubmit` 等を含む）。`biome.json` と `tsconfig.json` の検査対象から意図的に除外されている。
   - `tests/fixtures/invalid.ts`: 推奨 9 ルール（`RECOMMENDED_RULE_NAMES`）で検出されるべき違反コード。
-- **4 エンジンパリティ確認**: ルール追加・変更時は Oxlint（`--format=json`）・ESLint（`--format json`）・Biome JS（`dist/biome/js/*.js`, `--reporter=rdjson`）・Biome GritQL（`dist/biome/rules/*.grit`, `--reporter=rdjson`）の 4 エンジンで `valid.ts`・`invalid.ts`・各新ルール専用フィクスチャに対する診断件数と行番号が完全一致することを検証する。さらに Oxlint / ESLint / Biome JS の 3 エンジンでシャドーイング・裸識別子エイリアス・インラインコメント付き `type` import・シンプルトリガーの間接呼び出し追跡（循環参照ガード含む）・`Protection` 変数束縛除外・Biome `INFO` severity（`--error-on-warnings` 終了コード `0`）を検証する。
+- **4 エンジンパリティ確認**: ルール追加・変更時は Oxlint（`--format=json`）・ESLint（`--format json`）・Biome JS（`dist/biome/js/*.js`, `--reporter=rdjson`）・Biome GritQL（`dist/biome/rules/*.grit`, `--reporter=rdjson`）の 4 エンジンで `valid.ts`・`invalid.ts`・各新ルール専用フィクスチャ（`no-container-bound-api`, `no-illegal-gas-run-args` 等）に対する診断件数と行番号が完全一致することを検証する。さらに Oxlint / ESLint / Biome JS の 3 エンジンでシャドーイング・裸識別子エイリアス・インラインコメント付き `type` import・シンプルトリガーの間接呼び出し追跡（循環参照ガード含む）・`Protection` 変数束縛除外・`google.script.run` のシャドーイング／静的ブラケット記法・Biome `INFO` severity（`--error-on-warnings` 終了コード `0`）を検証する。
 - **Playground 結合検証**: `playground/fullstack/`（pnpm workspace 経由の `@ciderjs/gasalarm` 参照）で、Oxlint `overrides`・Biome `biome-manifest.json` 既定 JS プリセット（`recommended`）および GritQL フォールバック（`recommended-grit`）＋`includes`・ESLint Flat Config（`files` 指定）によるディレクトリ限定適用を `tests/parity.test.ts` から検証する。
 
 ## 3. テスト失敗時の原則
