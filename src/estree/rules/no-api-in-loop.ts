@@ -50,52 +50,69 @@ function isInsideLoop(node: AstNode): boolean {
   return false;
 }
 
-function resolveApiMap(
-  context: RuleContext,
-): ReadonlyMap<string, LoopSensitiveApiSpec> {
+interface ResolvedApiMaps {
+  readonly memberApiMap: ReadonlyMap<string, LoopSensitiveApiSpec>;
+  readonly bareCallApiMap: ReadonlyMap<string, LoopSensitiveApiSpec>;
+}
+
+const EMPTY_API_MAP: ReadonlyMap<string, LoopSensitiveApiSpec> = new Map();
+
+function resolveApiMaps(context: RuleContext): ResolvedApiMaps {
   const rawOption = context.options?.[0];
   if (!rawOption || typeof rawOption !== 'object') {
-    return LOOP_SENSITIVE_API_MAP;
+    return {
+      memberApiMap: LOOP_SENSITIVE_API_MAP,
+      bareCallApiMap: EMPTY_API_MAP,
+    };
   }
 
   const allow =
     'allow' in rawOption && Array.isArray(rawOption.allow)
       ? rawOption.allow
       : undefined;
-  const additionalMethods =
-    'additionalMethods' in rawOption &&
-    Array.isArray(rawOption.additionalMethods)
-      ? rawOption.additionalMethods
+  const additionalCalls =
+    'additionalCalls' in rawOption && Array.isArray(rawOption.additionalCalls)
+      ? rawOption.additionalCalls
       : undefined;
 
-  if (!allow && !additionalMethods) {
-    return LOOP_SENSITIVE_API_MAP;
+  if (!allow && !additionalCalls) {
+    return {
+      memberApiMap: LOOP_SENSITIVE_API_MAP,
+      bareCallApiMap: EMPTY_API_MAP,
+    };
   }
 
-  const apiMap = new Map<string, LoopSensitiveApiSpec>(LOOP_SENSITIVE_API_MAP);
+  const memberApiMap = new Map<string, LoopSensitiveApiSpec>(
+    LOOP_SENSITIVE_API_MAP,
+  );
+  const bareCallApiMap = new Map<string, LoopSensitiveApiSpec>();
 
-  if (additionalMethods) {
-    for (const entry of additionalMethods) {
+  if (additionalCalls) {
+    for (const entry of additionalCalls) {
       if (typeof entry === 'string' && entry.length > 0) {
-        apiMap.set(entry, {
+        const spec: LoopSensitiveApiSpec = {
           method: entry,
           suggestion: DEFAULT_ADDITIONAL_SUGGESTION,
-        });
+        };
+        memberApiMap.set(entry, spec);
+        bareCallApiMap.set(entry, spec);
       } else if (
         entry &&
         typeof entry === 'object' &&
-        'method' in entry &&
-        typeof entry.method === 'string' &&
-        entry.method.length > 0
+        'name' in entry &&
+        typeof entry.name === 'string' &&
+        entry.name.length > 0
       ) {
         const suggestion =
           'suggestion' in entry && typeof entry.suggestion === 'string'
             ? entry.suggestion
             : DEFAULT_ADDITIONAL_SUGGESTION;
-        apiMap.set(entry.method, {
-          method: entry.method,
+        const spec: LoopSensitiveApiSpec = {
+          method: entry.name,
           suggestion,
-        });
+        };
+        memberApiMap.set(entry.name, spec);
+        bareCallApiMap.set(entry.name, spec);
       }
     }
   }
@@ -103,12 +120,13 @@ function resolveApiMap(
   if (allow) {
     for (const name of allow) {
       if (typeof name === 'string') {
-        apiMap.delete(name);
+        memberApiMap.delete(name);
+        bareCallApiMap.delete(name);
       }
     }
   }
 
-  return apiMap;
+  return { memberApiMap, bareCallApiMap };
 }
 
 export const noApiInLoop: RuleModule = {
@@ -128,7 +146,7 @@ export const noApiInLoop: RuleModule = {
             items: { type: 'string' },
             uniqueItems: true,
           },
-          additionalMethods: {
+          additionalCalls: {
             type: 'array',
             items: {
               oneOf: [
@@ -136,10 +154,10 @@ export const noApiInLoop: RuleModule = {
                 {
                   type: 'object',
                   properties: {
-                    method: { type: 'string' },
+                    name: { type: 'string' },
                     suggestion: { type: 'string' },
                   },
-                  required: ['method'],
+                  required: ['name'],
                   additionalProperties: false,
                 },
               ],
@@ -155,17 +173,25 @@ export const noApiInLoop: RuleModule = {
     },
   },
   create(context) {
-    const apiMap = resolveApiMap(context);
+    const { memberApiMap, bareCallApiMap } = resolveApiMaps(context);
 
     return {
       CallExpression(node) {
         const callee = node.callee as AstNode | undefined;
-        if (callee?.type !== 'MemberExpression' || callee.computed) return;
-        const prop = callee.property as AstNode | undefined;
-        if (prop?.type !== 'Identifier' || typeof prop.name !== 'string')
-          return;
+        let spec: LoopSensitiveApiSpec | undefined;
 
-        const spec = apiMap.get(prop.name);
+        if (callee?.type === 'MemberExpression' && !callee.computed) {
+          const prop = callee.property as AstNode | undefined;
+          if (prop?.type === 'Identifier' && typeof prop.name === 'string') {
+            spec = memberApiMap.get(prop.name);
+          }
+        } else if (
+          callee?.type === 'Identifier' &&
+          typeof callee.name === 'string'
+        ) {
+          spec = bareCallApiMap.get(callee.name);
+        }
+
         if (!spec) return;
         if (!isInsideLoop(node)) return;
 

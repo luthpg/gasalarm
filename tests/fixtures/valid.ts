@@ -103,6 +103,11 @@ export type ValidFetchAliases = {
   request: Request;
   response: Response;
   signal: AbortSignal;
+  headerCtor: typeof Headers;
+  requestCtor: typeof Request;
+  responseCtor: typeof Response;
+  signalType: typeof AbortSignal;
+  cloneFn: typeof structuredClone;
 };
 
 export function validModernTypeAnnotations(

@@ -21,6 +21,7 @@ const SKIP_IDENT_PARENT_TYPES = new Set([
   'BreakStatement',
   'ContinueStatement',
   'TSTypeReference',
+  'TSTypeQuery',
   'TSPropertySignature',
   'TSMethodSignature',
   'TSInterfaceDeclaration',
@@ -173,6 +174,8 @@ function buildSuggestions(
   if (node.optional === true) return undefined;
 
   if (specName === 'fetch') {
+    if (!getSingleNonSpreadArgCall(node)) return undefined;
+    if (isShadowedInScope(context, node, 'UrlFetchApp')) return undefined;
     return [
       {
         messageId: 'suggestUrlFetchApp',
@@ -184,6 +187,8 @@ function buildSuggestions(
   }
 
   if (specName === 'btoa') {
+    if (!getSingleNonSpreadArgCall(node)) return undefined;
+    if (isShadowedInScope(context, node, 'Utilities')) return undefined;
     return [
       {
         messageId: 'suggestBase64Encode',
@@ -197,6 +202,7 @@ function buildSuggestions(
   if (specName === 'atob') {
     const match = getSingleNonSpreadArgCall(node);
     if (!match) return undefined;
+    if (isShadowedInScope(context, node, 'Utilities')) return undefined;
     const argText = getSourceText(context, match.argNode);
     if (argText === null) return undefined;
     const formattedArg =
@@ -217,6 +223,7 @@ function buildSuggestions(
   if (specName === 'crypto') {
     const callNode = getZeroArgMethodCall(node, 'randomUUID');
     if (!callNode) return undefined;
+    if (isShadowedInScope(context, node, 'Utilities')) return undefined;
     return [
       {
         messageId: 'suggestGetUuid',
@@ -230,6 +237,7 @@ function buildSuggestions(
   if (specName === 'structuredClone') {
     const match = getSingleNonSpreadArgCall(node);
     if (!match) return undefined;
+    if (isShadowedInScope(context, node, 'JSON')) return undefined;
     const argText = getSourceText(context, match.argNode);
     if (argText === null) return undefined;
     const formattedArg =
@@ -250,6 +258,7 @@ function buildSuggestions(
   if (specName === 'performance') {
     const callNode = getZeroArgMethodCall(node, 'now');
     if (!callNode) return undefined;
+    if (isShadowedInScope(context, node, 'Date')) return undefined;
     return [
       {
         messageId: 'suggestDateNow',
@@ -292,7 +301,7 @@ export const noUnsupportedGlobals: RuleModule = {
         "Replace with 'UrlFetchApp.fetch' (note: returns a synchronous HTTPResponse instead of Promise<Response>).",
       suggestBase64Encode: "Replace with 'Utilities.base64Encode'.",
       suggestBase64Decode:
-        "Replace with 'Utilities.newBlob(Utilities.base64Decode(...)).getDataAsString()'.",
+        "Replace with 'Utilities.newBlob(Utilities.base64Decode(...)).getDataAsString()' (note: decodes as UTF-8 text rather than a Latin-1 binary string; for raw bytes use Utilities.base64Decode()).",
       suggestGetUuid: "Replace with 'Utilities.getUuid()'.",
       suggestJsonDeepClone:
         "Replace with 'JSON.parse(JSON.stringify(...))' (plain JSON-compatible values only).",
