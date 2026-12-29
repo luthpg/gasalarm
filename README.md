@@ -8,12 +8,12 @@ Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance an
 
 | Rule | `recommended` | `strict` | `standalone` | `client` | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `gasalarm/no-unsupported-globals` | `error` | `error` | `error` | — | Disallows Web/DOM/Node.js globals unavailable in GAS V8 (`fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `process`, `Buffer`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `HTMLElement`, `Worker`, `BroadcastChannel`, `MessageChannel`, etc.; `typeof` guards are allowed) |
+| `gasalarm/no-unsupported-globals` | `error` | `error` | `error` | — | Disallows Web/DOM/Node.js globals unavailable in GAS V8 (`fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `structuredClone`, `AbortController`, `AbortSignal`, `Headers`, `Request`, `Response`, `queueMicrotask`, `process`, `Buffer`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `HTMLElement`, `Worker`, `BroadcastChannel`, `MessageChannel`, etc.; `typeof` guards, type annotations, and `import type` are allowed). **ESTree**: supports `{ allow?: string[] }` option and safe replacement suggestions |
 | `gasalarm/no-node-builtins` | `error` | `error` | `error` | — | Disallows importing/re-exporting/requiring `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.; `import type` / `export type` are allowed) |
 | `gasalarm/no-private-fields` | `error` | `error` | `error` | — | Disallows `#private` class fields/methods (unsupported in GAS V8; also owns `static #field` without duplicating `no-static-class-fields`) |
 | `gasalarm/no-static-class-fields` | `error` | `error` | `error` | — | Disallows `static field = ...` declarations (unsupported in GAS V8; `static #field` is handled by `no-private-fields` and `static accessor` by `no-unsupported-syntax` to avoid duplicate diagnostics) |
 | `gasalarm/no-async-trigger` | `error` | `error` | `error` | — | Disallows `async` on GAS entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit`) |
-| `gasalarm/no-api-in-loop` | `warn` | `error` | `warn` | — | Flags `getValue()` / `setValue()` / `appendRow()` etc. inside loops and array iteration callbacks |
+| `gasalarm/no-api-in-loop` | `warn` | `error` | `warn` | — | Flags `getValue()` / `setValue()` / `appendRow()` etc. inside loops and array iteration callbacks. **ESTree**: supports `{ allow?: string[], additionalCalls?: Array<string \| { name: string; suggestion?: string }> }` |
 | `gasalarm/no-unsupported-syntax` | `error` | `error` | `error` | — | Disallows syntax unsupported in GAS V8: top-level `await` / `for await...of`, dynamic `import()` (excluding Node built-ins handled by `no-node-builtins`), `import.meta`, class `static { ... }` blocks, `accessor` fields, `using` / `await using`, and RegExp `v` flag |
 | `gasalarm/no-top-level-side-effects` | `warn` | `error` | `warn` | — | Flags top-level GAS service calls (`PropertiesService`, `SpreadsheetApp`, `CacheService`, etc.) executed outside functions on every trigger invocation |
 | `gasalarm/no-simple-trigger-restricted-api` | `error` | `error` | `error` | — | Disallows APIs rejected or non-functional under `AuthMode.LIMITED` inside simple triggers (`onOpen`, `onEdit`, `onSelectionChange`), including same-file helper call-graph tracking (`openById`, `UrlFetchApp`, `DriveApp`, `GmailApp`, `MailApp`, `ScriptApp.getOAuthToken`, `Ui.showSidebar`, file sharing methods excluding `Protection.addEditor`, etc.) |
@@ -152,6 +152,43 @@ export default [
   },
 ];
 ```
+
+### Rule Options & Suggestions (Oxlint / ESLint)
+
+In Oxlint and ESLint, `no-unsupported-globals` and `no-api-in-loop` accept options:
+
+```ts
+rules: {
+  ...recommendedRules,
+  // Exclude specific polyfilled globals
+  'gasalarm/no-unsupported-globals': ['error', { allow: ['URL'] }],
+  // Exclude specific methods and/or register custom loop-sensitive methods or bare helper functions
+  'gasalarm/no-api-in-loop': [
+    'warn',
+    {
+      allow: ['getValue'],
+      additionalCalls: [
+        'mySheetWriteHelper',
+        {
+          name: 'appendAuditRow',
+          suggestion: 'Collect audit rows and flush once with setValues().',
+        },
+      ],
+    },
+  ],
+}
+```
+
+> Built-in `LOOP_SENSITIVE_APIS` names (such as `getValue` and `appendRow`) only match member calls (`obj.getValue()`), whereas names registered in `additionalCalls` match both member calls (`repo.appendAuditRow()`) and bare helper calls (`appendAuditRow()`).
+
+`gasalarm/no-unsupported-globals` also provides manual replacement suggestions (`suggest`, never applied automatically by `--fix`; review behavioral differences before applying interactively in editors or via `oxlint --fix-suggestions`). Suggestions are only emitted for simple single-argument / zero-argument calls where the replacement target global (`UrlFetchApp`, `Utilities`, `JSON`, `Date`) is not shadowed in scope:
+
+- `fetch(url)` → `UrlFetchApp.fetch(url)` *(single-argument URL calls only; returns a synchronous `HTTPResponse` instead of `Promise<Response>`)*
+- `btoa(str)` → `Utilities.base64Encode(str)` *(single-argument calls only)*
+- `atob(str)` → `Utilities.newBlob(Utilities.base64Decode(str)).getDataAsString()` *(decodes as UTF-8 text rather than a Latin-1 binary string; for raw bytes use `Utilities.base64Decode()`)*
+- `crypto.randomUUID()` → `Utilities.getUuid()`
+- `structuredClone(value)` → `JSON.parse(JSON.stringify(value))` *(single-argument calls only; plain JSON-compatible values only — `Date`, `Map`/`Set`, and circular references are not preserved)*
+- `performance.now()` → `Date.now()` *(epoch milliseconds rather than high-resolution monotonic elapsed time)*
 
 ## License
 

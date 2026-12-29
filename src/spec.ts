@@ -26,22 +26,26 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
   },
   {
     name: 'clearTimeout',
-    alternative: 'GAS V8 does not provide timer APIs.',
+    alternative:
+      'GAS V8 has no timer APIs. Remove clearTimeout() or manage time-driven triggers via ScriptApp.deleteTrigger().',
     usage: ['call'],
   },
   {
     name: 'clearInterval',
-    alternative: 'GAS V8 does not provide timer APIs.',
+    alternative:
+      'GAS V8 has no timer APIs. Remove clearInterval() or manage time-driven triggers via ScriptApp.deleteTrigger().',
     usage: ['call'],
   },
   {
     name: 'setImmediate',
-    alternative: 'GAS V8 does not provide Node.js timer APIs.',
+    alternative:
+      'GAS V8 executes synchronously and has no setImmediate(). Invoke the callback directly instead.',
     usage: ['call'],
   },
   {
     name: 'clearImmediate',
-    alternative: 'GAS V8 does not provide Node.js timer APIs.',
+    alternative:
+      'GAS V8 has no Node.js timer APIs. Remove clearImmediate() and execute logic synchronously.',
     usage: ['call'],
   },
   {
@@ -57,7 +61,8 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
   },
   {
     name: 'EventSource',
-    alternative: 'GAS V8 does not support Server-Sent Events.',
+    alternative:
+      'GAS V8 does not support Server-Sent Events. Use UrlFetchApp.fetch() polling or Web App webhooks (doPost) instead.',
     usage: ['constructor'],
   },
   {
@@ -67,8 +72,39 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
     usage: ['constructor'],
   },
   {
+    name: 'AbortSignal',
+    alternative:
+      'UrlFetchApp.fetch() is synchronous and does not support AbortSignal (e.g. AbortSignal.timeout()).',
+    usage: ['member'],
+  },
+  {
+    name: 'Headers',
+    alternative:
+      'Use a plain object in the headers option of UrlFetchApp.fetch(url, { headers }) instead.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'Request',
+    alternative:
+      'Use UrlFetchApp.fetch(url, params) with an options object instead of Fetch API Request.',
+    usage: ['constructor'],
+  },
+  {
+    name: 'Response',
+    alternative:
+      'Use UrlFetchApp.fetch() (HTTPResponse) or ContentService.createTextOutput() instead of Fetch API Response.',
+    usage: ['constructor', 'member'],
+  },
+  {
     name: 'queueMicrotask',
-    alternative: 'Avoid relying on async scheduling in GAS V8.',
+    alternative:
+      'GAS V8 executes synchronously without a microtask event loop. Invoke the callback directly instead of queueMicrotask().',
+    usage: ['call'],
+  },
+  {
+    name: 'structuredClone',
+    alternative:
+      'GAS V8 does not provide structuredClone(). Use JSON.parse(JSON.stringify(value)) for plain JSON data or a custom deep-copy helper instead.',
     usage: ['call'],
   },
   {
@@ -85,12 +121,14 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
   },
   {
     name: 'ReadableStream',
-    alternative: 'GAS V8 does not provide the Web Streams API.',
+    alternative:
+      'GAS V8 does not provide the Web Streams API. Use Utilities.newBlob() or byte arrays instead.',
     usage: ['constructor'],
   },
   {
     name: 'WritableStream',
-    alternative: 'GAS V8 does not provide the Web Streams API.',
+    alternative:
+      'GAS V8 does not provide the Web Streams API. Use Utilities.newBlob() or DriveApp.createFile() instead.',
     usage: ['constructor'],
   },
   {
@@ -206,17 +244,20 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
   },
   {
     name: 'Worker',
-    alternative: 'GAS V8 is single-threaded and has no Web Workers.',
+    alternative:
+      'GAS V8 is single-threaded and has no Web Workers. Run work synchronously or split jobs across time-driven triggers.',
     usage: ['constructor'],
   },
   {
     name: 'BroadcastChannel',
-    alternative: 'GAS V8 has no BroadcastChannel API.',
+    alternative:
+      'GAS V8 has no BroadcastChannel API. Share state via CacheService or PropertiesService instead.',
     usage: ['constructor'],
   },
   {
     name: 'MessageChannel',
-    alternative: 'GAS V8 has no MessageChannel API.',
+    alternative:
+      'GAS V8 has no MessageChannel API. Pass values directly or via CacheService / PropertiesService instead.',
     usage: ['constructor'],
   },
 ] as const;

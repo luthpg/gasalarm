@@ -2247,6 +2247,418 @@ export default [
     ).toEqual(expectedClient);
   });
 
+  it('detects all 5 added modern Web standard globals across all 4 engines and ignores type annotations, type queries, import type, and shadowing', () => {
+    const modernFourFile = join(tempDir, 'modern-web-globals.ts');
+    writeFileSync(
+      modernFourFile,
+      `import type { Headers, Request, Response, AbortSignal } from './fake-types.js';
+
+type MyHeaders = Headers;
+type MyResponse = Response;
+type HeaderCtor = typeof Headers;
+type CloneFn = typeof structuredClone;
+
+export function modernBad(
+  h: MyHeaders,
+  req: Request,
+  res: MyResponse,
+  sig: AbortSignal,
+  hc: HeaderCtor,
+  cf: CloneFn,
+  obj: Record<string, unknown>,
+) {
+  const safeCheck = typeof structuredClone;
+  const cloned = structuredClone(obj);
+  const timeout = AbortSignal.timeout(1000);
+  const aborted = AbortSignal.abort();
+  const hdrs = new Headers();
+  const r = new Request('https://example.com');
+  const resp = new Response('ok');
+  const jsonResp = Response.json({ ok: true });
+  const ctrl = new AbortController();
+  queueMicrotask(() => {});
+  return [h, req, res, sig, hc, cf, safeCheck, cloned, timeout, aborted, hdrs, r, resp, jsonResp, ctrl];
+}
+`,
+      'utf8',
+    );
+    const expectedFour = [18, 19, 20, 21, 22, 23, 24, 25, 26];
+    expect(getOxlintLines(oxlintConfigPath, modernFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getEslintLines(eslintConfigPath, modernFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, modernFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, modernFourFile)).toEqual(
+      expectedFour,
+    );
+
+    // 3-engine semantic checks (Oxlint, ESLint, Biome JS): bare value refs & local shadowing
+    const modernSemanticFile = join(tempDir, 'modern-web-semantic.ts');
+    writeFileSync(
+      modernSemanticFile,
+      `export function bareRefs() {
+  const H = Headers;
+  const Req = Request;
+  const Res = Response;
+  const Sig = AbortSignal;
+  const Clone = structuredClone;
+  return [H, Req, Res, Sig, Clone];
+}
+export function shadowed(
+  Headers: new () => unknown,
+  Request: new () => unknown,
+  Response: new () => unknown,
+  AbortSignal: { timeout(ms: number): unknown },
+  structuredClone: (v: unknown) => unknown,
+) {
+  return [new Headers(), new Request(), new Response(), AbortSignal.timeout(10), structuredClone({})];
+}
+`,
+      'utf8',
+    );
+    const expectedSemantic = [2, 3, 4, 5, 6];
+    expect(getOxlintLines(oxlintConfigPath, modernSemanticFile)).toEqual(
+      expectedSemantic,
+    );
+    expect(getEslintLines(eslintConfigPath, modernSemanticFile)).toEqual(
+      expectedSemantic,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, modernSemanticFile)).toEqual(
+      expectedSemantic,
+    );
+  });
+
+  it('supports allow and additionalCalls options on ESTree rules across Oxlint and ESLint', () => {
+    const optFile = join(tempDir, 'estree-options.ts');
+    writeFileSync(
+      optFile,
+      `declare function setValue(v: unknown): void;
+declare function mySlowApi(): void;
+declare function myCustomSlow(): void;
+export function checkOptions(sheet: {
+  getValue(): unknown;
+  setValue(v: unknown): void;
+  mySlowApi(): void;
+  myCustomSlow(): void;
+}) {
+  fetch('https://example.com');
+  globalThis.fetch('https://example.com');
+  structuredClone({ a: 1 });
+  const u = new URL('https://example.com');
+  for (let i = 0; i < 3; i++) {
+    sheet.getValue();
+    setValue(i);
+    sheet.setValue(i);
+    sheet.mySlowApi();
+    sheet.myCustomSlow();
+    mySlowApi();
+    myCustomSlow();
+  }
+  return u;
+}
+`,
+      'utf8',
+    );
+
+    const pluginUrl = pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href;
+    const tseslintUrl = pathToFileURL(
+      resolve(
+        PLAYGROUND_DIR,
+        'node_modules',
+        'typescript-eslint',
+        'dist',
+        'index.js',
+      ),
+    ).href;
+
+    const rulesConfig = {
+      [`${PLUGIN_NAME}/no-unsupported-globals`]: [
+        'error',
+        { allow: ['fetch', 'structuredClone'] },
+      ],
+      [`${PLUGIN_NAME}/no-api-in-loop`]: [
+        'warn',
+        {
+          allow: ['getValue'],
+          additionalCalls: [
+            'mySlowApi',
+            {
+              name: 'myCustomSlow',
+              suggestion: 'Batch custom calls outside the loop.',
+            },
+          ],
+        },
+      ],
+    };
+
+    const oxOptCfg = join(tempDir, 'oxlint.options.json');
+    writeFileSync(
+      oxOptCfg,
+      JSON.stringify({
+        categories: { correctness: 'off' },
+        jsPlugins: [resolve(ROOT, 'dist', 'index.mjs')],
+        rules: rulesConfig,
+      }),
+      'utf8',
+    );
+    const oxRes = runCommand(
+      OXLINT_BIN,
+      ['-c', oxOptCfg, '--format=json', optFile],
+      ROOT,
+    );
+    const oxDiags = (
+      JSON.parse(oxRes.stdout) as {
+        diagnostics: Array<{
+          code?: string;
+          message: string;
+          labels?: Array<{ span?: { line?: number } }>;
+        }>;
+      }
+    ).diagnostics.filter((d) => d.code?.includes(PLUGIN_NAME));
+
+    expect(oxDiags.map((d) => d.labels?.[0]?.span?.line)).toEqual([
+      13, 17, 18, 19, 20, 21,
+    ]);
+    expect(oxDiags[3]?.message).toContain(
+      'Batch custom calls outside the loop.',
+    );
+    expect(oxDiags[5]?.message).toContain(
+      'Batch custom calls outside the loop.',
+    );
+
+    const esOptCfg = join(tempDir, 'eslint.options.config.mjs');
+    writeFileSync(
+      esOptCfg,
+      `import gasalarm from '${pluginUrl}';
+import tseslint from '${tseslintUrl}';
+export default [
+  {
+    files: ['**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { gasalarm },
+    rules: ${JSON.stringify(rulesConfig)},
+  },
+];
+`,
+      'utf8',
+    );
+    const esRes = runCommand(
+      ESLINT_BIN,
+      ['-c', esOptCfg, '--format', 'json', optFile],
+      tempDir,
+    );
+    const esMsgs = (
+      JSON.parse(esRes.stdout) as Array<{
+        messages: Array<{
+          ruleId: string | null;
+          line: number;
+          message: string;
+        }>;
+      }>
+    ).flatMap((f) =>
+      f.messages.filter((m) => m.ruleId?.startsWith(`${PLUGIN_NAME}/`)),
+    );
+
+    expect(esMsgs.map((m) => m.line)).toEqual([13, 17, 18, 19, 20, 21]);
+    expect(esMsgs[3]?.message).toContain(
+      'Batch custom calls outside the loop.',
+    );
+    expect(esMsgs[5]?.message).toContain(
+      'Batch custom calls outside the loop.',
+    );
+  });
+
+  it('provides manual ESTree replacement suggestions with call-shape and target-shadowing guards across Oxlint and ESLint', () => {
+    const inputCode = `export function suggestionsDemo(
+  url: string,
+  text: string,
+  b64: string,
+  obj: Record<string, unknown>,
+  extra: string[],
+) {
+  const a = fetch(url);
+  const b = btoa(text);
+  const c = atob(b64);
+  const d = crypto.randomUUID();
+  const e = structuredClone(obj);
+  const f = performance.now();
+  const g = globalThis.fetch(url);
+  const h = globalThis.crypto.randomUUID();
+  const i = structuredClone((1, obj));
+  // Unsafe / non-single-arg / shorthand forms must NOT emit suggestions
+  const n1 = structuredClone(obj, { transfer: [] });
+  const n2 = atob(...extra);
+  const n3 = crypto.subtle;
+  const n4 = crypto?.randomUUID();
+  const n5 = performance.now?.();
+  const n6 = atob;
+  const n7 = { fetch, btoa };
+  const n8 = fetch(url, { method: 'POST', body: text });
+  const n9 = fetch(...extra);
+  const n10 = fetch?.(url);
+  const n11 = btoa?.(text);
+  return [a, b, c, d, e, f, g, h, i, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11];
+}
+export function shadowedTargetGlobals(
+  UrlFetchApp: unknown,
+  Utilities: unknown,
+  JSON: unknown,
+  Date: unknown,
+  url: string,
+  text: string,
+  b64: string,
+  obj: Record<string, unknown>,
+) {
+  const s1 = fetch(url);
+  const s2 = globalThis.fetch(url);
+  const s3 = btoa(text);
+  const s4 = atob(b64);
+  const s5 = crypto.randomUUID();
+  const s6 = structuredClone(obj);
+  const s7 = performance.now();
+  return [UrlFetchApp, Utilities, JSON, Date, s1, s2, s3, s4, s5, s6, s7];
+}
+`;
+    const expectedTransformed = `export function suggestionsDemo(
+  url: string,
+  text: string,
+  b64: string,
+  obj: Record<string, unknown>,
+  extra: string[],
+) {
+  const a = UrlFetchApp.fetch(url);
+  const b = Utilities.base64Encode(text);
+  const c = Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString();
+  const d = Utilities.getUuid();
+  const e = JSON.parse(JSON.stringify(obj));
+  const f = Date.now();
+  const g = UrlFetchApp.fetch(url);
+  const h = Utilities.getUuid();
+  const i = JSON.parse(JSON.stringify((1, obj)));
+  // Unsafe / non-single-arg / shorthand forms must NOT emit suggestions
+  const n1 = structuredClone(obj, { transfer: [] });
+  const n2 = atob(...extra);
+  const n3 = crypto.subtle;
+  const n4 = crypto?.randomUUID();
+  const n5 = performance.now?.();
+  const n6 = atob;
+  const n7 = { fetch, btoa };
+  const n8 = fetch(url, { method: 'POST', body: text });
+  const n9 = fetch(...extra);
+  const n10 = fetch?.(url);
+  const n11 = btoa?.(text);
+  return [a, b, c, d, e, f, g, h, i, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11];
+}
+export function shadowedTargetGlobals(
+  UrlFetchApp: unknown,
+  Utilities: unknown,
+  JSON: unknown,
+  Date: unknown,
+  url: string,
+  text: string,
+  b64: string,
+  obj: Record<string, unknown>,
+) {
+  const s1 = fetch(url);
+  const s2 = globalThis.fetch(url);
+  const s3 = btoa(text);
+  const s4 = atob(b64);
+  const s5 = crypto.randomUUID();
+  const s6 = structuredClone(obj);
+  const s7 = performance.now();
+  return [UrlFetchApp, Utilities, JSON, Date, s1, s2, s3, s4, s5, s6, s7];
+}
+`;
+
+    // 1. ESLint: inspect suggestions metadata + apply fixes to verify exact output
+    const esSugFile = join(tempDir, 'suggestions-eslint.ts');
+    writeFileSync(esSugFile, inputCode, 'utf8');
+    const esRes = runCommand(
+      ESLINT_BIN,
+      ['-c', eslintConfigPath, '--format', 'json', esSugFile],
+      tempDir,
+    );
+    const esMsgs = (
+      JSON.parse(esRes.stdout) as Array<{
+        messages: Array<{
+          ruleId: string | null;
+          line: number;
+          suggestions?: Array<{
+            messageId: string;
+            desc: string;
+            fix: { range: [number, number]; text: string };
+          }>;
+        }>;
+      }>
+    ).flatMap((f) =>
+      f.messages.filter(
+        (m) => m.ruleId === `${PLUGIN_NAME}/no-unsupported-globals`,
+      ),
+    );
+
+    const byLine = new Map<
+      number,
+      Array<{
+        messageId: string;
+        desc: string;
+        fix: { range: [number, number]; text: string };
+      }>
+    >();
+    for (const m of esMsgs) {
+      const existing = byLine.get(m.line) ?? [];
+      existing.push(...(m.suggestions ?? []));
+      byLine.set(m.line, existing);
+    }
+    expect(byLine.get(8)?.[0]?.messageId).toBe('suggestUrlFetchApp');
+    expect(byLine.get(9)?.[0]?.messageId).toBe('suggestBase64Encode');
+    expect(byLine.get(10)?.[0]?.messageId).toBe('suggestBase64Decode');
+    expect(byLine.get(10)?.[0]?.desc).toContain('UTF-8');
+    expect(byLine.get(11)?.[0]?.messageId).toBe('suggestGetUuid');
+    expect(byLine.get(12)?.[0]?.messageId).toBe('suggestJsonDeepClone');
+    expect(byLine.get(13)?.[0]?.messageId).toBe('suggestDateNow');
+    expect(byLine.get(14)?.[0]?.messageId).toBe('suggestUrlFetchApp');
+    expect(byLine.get(15)?.[0]?.messageId).toBe('suggestGetUuid');
+    expect(byLine.get(16)?.[0]?.messageId).toBe('suggestJsonDeepClone');
+    // Lines 18-28 (unsafe/shorthand/multi-arg) and 41-47 (shadowed targets) must emit diagnostics with zero suggestions
+    for (const noSugLine of [
+      18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 41, 42, 43, 44, 45, 46, 47,
+    ]) {
+      expect(
+        byLine.has(noSugLine),
+        `Expected diagnostic on line ${noSugLine}`,
+      ).toBe(true);
+      expect(byLine.get(noSugLine)).toEqual([]);
+    }
+
+    // Apply all ESLint suggestion fixes in reverse offset order and verify exact output
+    const fixes = esMsgs
+      .flatMap((m) => m.suggestions ?? [])
+      .map((s) => s.fix)
+      .sort((a, b) => b.range[0] - a.range[0]);
+    let appliedEslint = inputCode;
+    for (const fix of fixes) {
+      appliedEslint =
+        appliedEslint.slice(0, fix.range[0]) +
+        fix.text +
+        appliedEslint.slice(fix.range[1]);
+    }
+    expect(appliedEslint).toBe(expectedTransformed);
+
+    // 2. Oxlint: verify `--fix-suggestions` produces the identical transformed code
+    const oxSugFile = join(tempDir, 'suggestions-oxlint.ts');
+    writeFileSync(oxSugFile, inputCode, 'utf8');
+    runCommand(
+      OXLINT_BIN,
+      ['-c', oxlintConfigPath, '--fix-suggestions', oxSugFile],
+      ROOT,
+    );
+    expect(readFileSync(oxSugFile, 'utf8')).toBe(expectedTransformed);
+  });
+
   describe('playground/fullstack directory-scoped integration', () => {
     const PLAYGROUND_CORE_RULES = [
       'no-unsupported-globals',

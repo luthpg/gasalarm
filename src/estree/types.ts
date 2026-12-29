@@ -4,10 +4,30 @@ export interface AstNode {
   [key: string]: unknown;
 }
 
+export interface RuleFix {
+  range: readonly [number, number];
+  text: string;
+}
+
+export interface RuleFixer {
+  replaceText(node: AstNode, text: string): RuleFix;
+  replaceTextRange(range: readonly [number, number], text: string): RuleFix;
+  insertTextBefore(node: AstNode, text: string): RuleFix;
+  insertTextAfter(node: AstNode, text: string): RuleFix;
+  remove(node: AstNode): RuleFix;
+}
+
+export interface RuleSuggestion {
+  messageId: string;
+  data?: Record<string, string>;
+  fix(fixer: RuleFixer): RuleFix | readonly RuleFix[] | null;
+}
+
 export interface RuleReportDescriptor {
   node: AstNode;
   messageId: string;
   data?: Record<string, string>;
+  suggest?: readonly RuleSuggestion[];
 }
 
 export interface ScopeDefinition {
@@ -30,11 +50,16 @@ export interface ScopeLike {
   upper?: ScopeLike | null;
 }
 
+export interface SourceCodeLike {
+  getScope?(node: AstNode): ScopeLike | undefined;
+  getText?(node?: AstNode): string;
+}
+
 export interface RuleContext {
+  options?: readonly unknown[];
   report(descriptor: RuleReportDescriptor): void;
-  sourceCode?: {
-    getScope?(node: AstNode): ScopeLike | undefined;
-  };
+  sourceCode?: SourceCodeLike;
+  getSourceCode?(): SourceCodeLike | undefined;
 }
 
 export interface RuleModule {
@@ -44,6 +69,7 @@ export interface RuleModule {
       description: string;
       recommended?: boolean;
     };
+    hasSuggestions?: boolean;
     schema: readonly unknown[];
     messages: Record<string, string>;
   };

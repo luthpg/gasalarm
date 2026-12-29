@@ -18,7 +18,15 @@ import {
   STRICT_ELEVATED_RULE_SEVERITIES,
 } from './spec.js';
 
-export type { AstNode, RuleContext, RuleModule } from './estree/types.js';
+export type {
+  AstNode,
+  RuleContext,
+  RuleFix,
+  RuleFixer,
+  RuleModule,
+  RuleSuggestion,
+  SourceCodeLike,
+} from './estree/types.js';
 export * as spec from './spec.js';
 
 export const rules: Record<string, RuleModule> = {

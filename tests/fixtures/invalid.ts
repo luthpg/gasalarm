@@ -128,3 +128,13 @@ export function onOpen() {
   SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput('<b>x</b>'));
   SpreadsheetApp.getActiveSpreadsheet().addEditor('user@example.com');
 }
+
+export function badModernWebGlobals(input: Record<string, unknown>) {
+  const cloned = structuredClone(input);
+  const sig = AbortSignal.timeout(5000);
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const req = new Request('https://example.com', { headers });
+  const res = new Response('ok');
+  const jsonRes = Response.json({ ok: true });
+  return [cloned, sig, headers, req, res, jsonRes];
+}
