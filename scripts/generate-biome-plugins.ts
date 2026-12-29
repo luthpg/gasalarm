@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
   ARRAY_ITERATION_METHODS,
   BIOME_INFO_RULE_NAMES,
+  CLIENT_RULE_NAMES,
   CONTAINER_BOUND_APIS,
   GAS_RUN_BUILDER_METHODS,
   GAS_TRIGGER_NAMES,
@@ -18,16 +19,28 @@ import {
   SIMPLE_TRIGGER_RESTRICTED_UI_METHODS,
   SIMPLE_TRIGGER_SHARING_METHODS,
   SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS,
+  STANDALONE_EXTRA_RULE_NAMES,
+  STRICT_ELEVATED_RULE_SEVERITIES,
   TOP_LEVEL_SENSITIVE_SERVICES,
   UNSUPPORTED_GLOBALS,
 } from '../src/spec.js';
 
 const outRulesDir = resolve('dist', 'biome', 'rules');
+const outStrictRulesDir = resolve('dist', 'biome', 'rules', 'strict');
 mkdirSync(outRulesDir, { recursive: true });
+mkdirSync(outStrictRulesDir, { recursive: true });
 
 function writeRule(name: string, content: string): void {
   writeFileSync(
     resolve(outRulesDir, `${name}.grit`),
+    `${content.trim()}\n`,
+    'utf8',
+  );
+}
+
+function writeStrictRule(name: string, content: string): void {
+  writeFileSync(
+    resolve(outStrictRulesDir, `${name}.grit`),
     `${content.trim()}\n`,
     'utf8',
   );
@@ -243,14 +256,15 @@ or {
 `;
 writeRule('no-async-trigger', asyncTriggerGrit);
 
-// 6. no-api-in-loop
+// 6. no-api-in-loop (default: "warn", strict: "error")
 const loopMethodOr = LOOP_SENSITIVE_APIS.map(
   (item) => `\`${item.method}\``,
 ).join(', ');
 const arrayLoopPatterns = ARRAY_ITERATION_METHODS.map(
   (method) => `    \`$arr.${method}($_)\``,
 ).join(',\n');
-const apiInLoopGrit = `
+function buildApiInLoopGrit(severity: 'warn' | 'error'): string {
+  return `
 language js(typescript);
 
 \`$obj.$method($args)\` as $node where {
@@ -266,11 +280,13 @@ ${arrayLoopPatterns}
   register_diagnostic(
     span = $node,
     message = "Avoid calling single-cell/single-row GAS APIs inside a loop. Batch reads/writes with getValues()/setValues() outside the loop.",
-    severity = "warn"
+    severity = "${severity}"
   )
 }
 `;
-writeRule('no-api-in-loop', apiInLoopGrit);
+}
+writeRule('no-api-in-loop', buildApiInLoopGrit('warn'));
+writeStrictRule('no-api-in-loop', buildApiInLoopGrit('error'));
 
 // Shared function boundary node list for GritQL top-level checks
 // Uses JsFunctionBody / JsParameters / arrow body rather than full method member nodes
@@ -397,11 +413,12 @@ or {
 `;
 writeRule('no-unsupported-syntax', unsupportedSyntaxGrit);
 
-// 8. no-top-level-side-effects
+// 8. no-top-level-side-effects (default: "warn", strict: "error")
 const topLevelSvcOr = TOP_LEVEL_SENSITIVE_SERVICES.map(
   (name) => `\`${name}\``,
 ).join(', ');
-const topLevelSideEffectsGrit = `
+function buildTopLevelSideEffectsGrit(severity: 'warn' | 'error'): string {
+  return `
 language js(typescript);
 
 \`$svc.$method($args)\` as $node where {
@@ -419,11 +436,16 @@ language js(typescript);
   register_diagnostic(
     span = $node,
     message = "Avoid calling GAS service at the top level. Top-level service calls run on every trigger invocation (including simple triggers under AuthMode.LIMITED) and add startup latency. Move the call inside a function.",
-    severity = "warn"
+    severity = "${severity}"
   )
 }
 `;
-writeRule('no-top-level-side-effects', topLevelSideEffectsGrit);
+}
+writeRule('no-top-level-side-effects', buildTopLevelSideEffectsGrit('warn'));
+writeStrictRule(
+  'no-top-level-side-effects',
+  buildTopLevelSideEffectsGrit('error'),
+);
 
 // 9. no-simple-trigger-restricted-api (direct calls inside simple triggers; indirect helper tracking is handled by Biome JS plugin)
 const simpleTriggerOr = SIMPLE_TRIGGER_NAMES.map((name) => `\`${name}\``).join(
@@ -534,13 +556,14 @@ ${restrictedMethodBranches},
 `;
 writeRule('no-simple-trigger-restricted-api', simpleTriggerRestrictedApiGrit);
 
-// 10. no-simple-trigger-user-identity (severity = "info"; indirect helper tracking is handled by Biome JS plugin)
+// 10. no-simple-trigger-user-identity (default: "info", strict: "warn"; indirect helper tracking is handled by Biome JS plugin)
 const unreliableSessionOr = SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS.map(
   (m) => `\`${m}\``,
 ).join(', ');
 const eventUserMsg =
   "Event '.user' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.";
-const simpleTriggerUserIdentityGrit = `
+function buildSimpleTriggerUserIdentityGrit(severity: 'info' | 'warn'): string {
+  return `
 language js(typescript);
 
 or {
@@ -550,7 +573,7 @@ or {
     register_diagnostic(
       span = $node,
       message = "'Session.getActiveUser()' / 'Session.getEffectiveUser()' inside simple triggers silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.",
-      severity = "info"
+      severity = "${severity}"
     )
   },
   JsFunctionDeclaration(id = $tname, parameters = JsParameters(items = contains JsFormalParameter(binding = $param)), body = $body) where {
@@ -559,7 +582,7 @@ or {
       register_diagnostic(
         span = $node,
         message = "${eventUserMsg}",
-        severity = "info"
+        severity = "${severity}"
       )
     }
   },
@@ -569,7 +592,7 @@ or {
       register_diagnostic(
         span = $node,
         message = "${eventUserMsg}",
-        severity = "info"
+        severity = "${severity}"
       )
     }
   },
@@ -579,7 +602,7 @@ or {
       register_diagnostic(
         span = $node,
         message = "${eventUserMsg}",
-        severity = "info"
+        severity = "${severity}"
       )
     }
   },
@@ -589,13 +612,21 @@ or {
       register_diagnostic(
         span = $node,
         message = "${eventUserMsg}",
-        severity = "info"
+        severity = "${severity}"
       )
     }
   }
 }
 `;
-writeRule('no-simple-trigger-user-identity', simpleTriggerUserIdentityGrit);
+}
+writeRule(
+  'no-simple-trigger-user-identity',
+  buildSimpleTriggerUserIdentityGrit('info'),
+);
+writeStrictRule(
+  'no-simple-trigger-user-identity',
+  buildSimpleTriggerUserIdentityGrit('warn'),
+);
 
 // 11. no-container-bound-api
 const containerBoundGroups = new Map<string, string[]>();
@@ -748,27 +779,64 @@ or {
 `;
 writeRule('no-illegal-gas-run-args', illegalGasRunArgsGrit);
 
-// Biome recommended preset rules (9 shared recommended rules + 1 Biome info rule; excludes opt-in no-container-bound-api and no-illegal-gas-run-args)
+// Biome preset rule lists derived from src/spec.ts SSoT
+const strictElevatedRuleNames = Object.keys(STRICT_ELEVATED_RULE_SEVERITIES);
+const strictElevatedRuleSet = new Set<string>(strictElevatedRuleNames);
+
 const biomeRecommendedRules = [
   ...RECOMMENDED_RULE_NAMES,
   ...BIOME_INFO_RULE_NAMES,
 ];
+const biomeStrictRules = biomeRecommendedRules.map((name) =>
+  strictElevatedRuleSet.has(name) ? `${name}-strict` : name,
+);
+const biomeStandaloneRules = [
+  ...biomeRecommendedRules,
+  ...STANDALONE_EXTRA_RULE_NAMES,
+];
+const biomeClientRules = [...CLIENT_RULE_NAMES];
 
-// Biome preset config (supports `extends: ["@ciderjs/gasalarm/biome"]` or `@ciderjs/gasalarm/configs/recommended`)
-const preset = {
-  plugins: biomeRecommendedRules.map((name) => ({
-    path: `./rules/${name}.grit`,
-    resolutionKind: 'config',
-  })),
-};
-writeFileSync(
-  resolve('dist', 'biome', 'preset.json'),
-  `${JSON.stringify(preset, null, 2)}\n`,
-  'utf8',
+function writePresetConfig(
+  filename: string,
+  rulePaths: readonly string[],
+): void {
+  const preset = {
+    plugins: rulePaths.map((path) => ({
+      path,
+      resolutionKind: 'config',
+    })),
+  };
+  writeFileSync(
+    resolve('dist', 'biome', filename),
+    `${JSON.stringify(preset, null, 2)}\n`,
+    'utf8',
+  );
+}
+
+// Biome preset configs (supports `extends: ["@ciderjs/gasalarm/biome"]` and `@ciderjs/gasalarm/configs/*`)
+writePresetConfig(
+  'preset.json',
+  biomeRecommendedRules.map((name) => `./rules/${name}.grit`),
+);
+writePresetConfig(
+  'preset-strict.json',
+  biomeRecommendedRules.map((name) =>
+    strictElevatedRuleSet.has(name)
+      ? `./rules/strict/${name}.grit`
+      : `./rules/${name}.grit`,
+  ),
+);
+writePresetConfig(
+  'preset-standalone.json',
+  biomeStandaloneRules.map((name) => `./rules/${name}.grit`),
+);
+writePresetConfig(
+  'preset-client.json',
+  biomeClientRules.map((name) => `./rules/${name}.grit`),
 );
 
 // Biome 2.6+ package manifest (`biome-manifest.json`)
-// Default rules and `recommended` preset use Biome JS plugins (`dist/biome/js/*.js`).
+// Default rules and standard presets use Biome JS plugins (`dist/biome/js/*.js`).
 // GritQL plugins (`dist/biome/rules/*.grit`) remain exposed as `*-grit` fallback entries.
 const manifest = {
   version: 1,
@@ -777,19 +845,32 @@ const manifest = {
       ...RULE_NAMES.map((name) => ({
         [name]: `./dist/biome/js/${name}.js`,
       })),
+      ...strictElevatedRuleNames.map((name) => ({
+        [`${name}-strict`]: `./dist/biome/js/strict/${name}.js`,
+      })),
       ...RULE_NAMES.map((name) => ({
         [`${name}-grit`]: `./dist/biome/rules/${name}.grit`,
+      })),
+      ...strictElevatedRuleNames.map((name) => ({
+        [`${name}-strict-grit`]: `./dist/biome/rules/strict/${name}.grit`,
       })),
     ],
     presets: {
       recommended: [...biomeRecommendedRules],
+      strict: [...biomeStrictRules],
+      standalone: [...biomeStandaloneRules],
+      client: [...biomeClientRules],
       'recommended-grit': biomeRecommendedRules.map((name) => `${name}-grit`),
+      'strict-grit': biomeStrictRules.map((name) => `${name}-grit`),
+      'standalone-grit': biomeStandaloneRules.map((name) => `${name}-grit`),
+      'client-grit': biomeClientRules.map((name) => `${name}-grit`),
     },
   },
   configs: [
-    {
-      recommended: './dist/biome/preset.json',
-    },
+    { recommended: './dist/biome/preset.json' },
+    { strict: './dist/biome/preset-strict.json' },
+    { standalone: './dist/biome/preset-standalone.json' },
+    { client: './dist/biome/preset-client.json' },
   ],
 };
 writeFileSync(
@@ -799,5 +880,5 @@ writeFileSync(
 );
 
 console.log(
-  `Generated ${RULE_NAMES.length} Biome GritQL plugins, preset.json, and dual JS/GritQL biome-manifest.json`,
+  `Generated ${RULE_NAMES.length} Biome GritQL plugins (+ ${strictElevatedRuleNames.length} strict variants), 4 preset configs, and dual JS/GritQL biome-manifest.json`,
 );

@@ -1,18 +1,17 @@
+import { clientRules, recommendedRules } from "@ciderjs/gasalarm/oxlint";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
 	overrides: [
 		{
-			files: ["src/server/**/*.{ts,js}"],
+			files: ["src/server/**/*.{ts,js}", "src/shared/**/*.{ts,js}"],
 			jsPlugins: ["@ciderjs/gasalarm"],
-			rules: {
-				"gasalarm/no-unsupported-globals": "error",
-				"gasalarm/no-node-builtins": "error",
-				"gasalarm/no-private-fields": "error",
-				"gasalarm/no-static-class-fields": "error",
-				"gasalarm/no-async-trigger": "error",
-				"gasalarm/no-api-in-loop": "warn",
-			},
+			rules: recommendedRules,
+		},
+		{
+			files: ["src/client/**/*.{ts,js}"],
+			jsPlugins: ["@ciderjs/gasalarm"],
+			rules: clientRules,
 		},
 	],
 });

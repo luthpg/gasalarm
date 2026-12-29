@@ -783,4 +783,27 @@ export const BIOME_INFO_RULE_NAMES = [
   'no-simple-trigger-user-identity',
 ] as const satisfies readonly GasalarmRuleName[];
 
+export const PRESET_NAMES = [
+  'recommended',
+  'strict',
+  'standalone',
+  'client',
+] as const;
+
+export type GasalarmPresetName = (typeof PRESET_NAMES)[number];
+
+export const STRICT_ELEVATED_RULE_SEVERITIES = {
+  'no-api-in-loop': 'error',
+  'no-top-level-side-effects': 'error',
+  'no-simple-trigger-user-identity': 'warn',
+} as const satisfies Partial<Record<GasalarmRuleName, 'error' | 'warn'>>;
+
+export const STANDALONE_EXTRA_RULE_NAMES = [
+  'no-container-bound-api',
+] as const satisfies readonly GasalarmRuleName[];
+
+export const CLIENT_RULE_NAMES = [
+  'no-illegal-gas-run-args',
+] as const satisfies readonly GasalarmRuleName[];
+
 export const PLUGIN_NAME = 'gasalarm';

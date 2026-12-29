@@ -11,7 +11,12 @@ import { noTopLevelSideEffects } from './estree/rules/no-top-level-side-effects.
 import { noUnsupportedGlobals } from './estree/rules/no-unsupported-globals.js';
 import { noUnsupportedSyntax } from './estree/rules/no-unsupported-syntax.js';
 import type { RuleModule } from './estree/types.js';
-import { PLUGIN_NAME } from './spec.js';
+import {
+  CLIENT_RULE_NAMES,
+  PLUGIN_NAME,
+  STANDALONE_EXTRA_RULE_NAMES,
+  STRICT_ELEVATED_RULE_SEVERITIES,
+} from './spec.js';
 
 export type { AstNode, RuleContext, RuleModule } from './estree/types.js';
 export * as spec from './spec.js';
@@ -43,6 +48,30 @@ export const recommendedRules: Record<string, 'error' | 'warn'> = {
   [`${PLUGIN_NAME}/no-simple-trigger-restricted-api`]: 'error',
 };
 
+export const strictRules: Record<string, 'error' | 'warn'> = {
+  ...recommendedRules,
+  ...Object.fromEntries(
+    Object.entries(STRICT_ELEVATED_RULE_SEVERITIES).map(([name, level]) => [
+      `${PLUGIN_NAME}/${name}`,
+      level,
+    ]),
+  ),
+};
+
+export const standaloneRules: Record<string, 'error' | 'warn'> = {
+  ...recommendedRules,
+  ...Object.fromEntries(
+    STANDALONE_EXTRA_RULE_NAMES.map((name) => [
+      `${PLUGIN_NAME}/${name}`,
+      'error' as const,
+    ]),
+  ),
+};
+
+export const clientRules: Record<string, 'error' | 'warn'> = Object.fromEntries(
+  CLIENT_RULE_NAMES.map((name) => [`${PLUGIN_NAME}/${name}`, 'error' as const]),
+);
+
 export const plugin = {
   meta: {
     name: PLUGIN_NAME,
@@ -51,6 +80,15 @@ export const plugin = {
   configs: {
     recommended: {
       rules: recommendedRules,
+    },
+    strict: {
+      rules: strictRules,
+    },
+    standalone: {
+      rules: standaloneRules,
+    },
+    client: {
+      rules: clientRules,
     },
   },
 };
