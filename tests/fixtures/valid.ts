@@ -121,3 +121,20 @@ export function validModernTypeAnnotations(
   }
   return [h, req, res, sig];
 }
+
+// Empirically verified available in GAS V8 (Issue #13, 2026-12-30)
+export function validGasV8Builtins(bytes: Uint8Array, items: Array<{ kind: string }>) {
+  const isWasm = WebAssembly.validate(bytes);
+  const groupedObj = Object.groupBy(items, (item) => item.kind);
+  const groupedMap = Map.groupBy(items, (item) => item.kind);
+  const deferred = Promise.withResolvers<string>();
+  deferred.resolve('ok');
+  return { isWasm, groupedObj, groupedMap, promise: deferred.promise };
+}
+
+// General exported async server functions are callable via google.script.run
+// (the resolved value is passed to withSuccessHandler) — intentionally allowed by no-async-trigger
+export async function serverRpcHandler(id: string) {
+  const value = await Promise.resolve({ id, status: 'ok' });
+  return value;
+}

@@ -1954,6 +1954,160 @@ export function shadowedDate(Date: new () => unknown) {
     expect(getBiomeLines(gasRunBiomeJsCfg, gasRunSemanticFile)).toEqual(
       expectedSemantic,
     );
+
+    // 3. Expanded Issue #13 types: BigInt, Map, Set, RegExp, TypedArrays (4-engine parity)
+    const gasRunExpandedFile = join(tempDir, 'gas-run-expanded.ts');
+    writeFileSync(
+      gasRunExpandedFile,
+      `declare const google: any;
+export function expandedClientCalls(cond: boolean, xs: number[], buf: ArrayBuffer) {
+  // BigInt violations
+  google.script.run.save(1n);
+  google.script.run.save(-1n);
+  google.script.run.save(~1n);
+  google.script.run.save(-(-1n));
+  google.script.run.save(BigInt(42));
+  google.script.run.save(window.BigInt(1));
+  google.script.run.save(globalThis.BigInt('2'));
+  google.script.run.save(-BigInt(3));
+  google.script.run.save({ id: 1n, arr: [2n] });
+  google.script.run.save(cond ? 1n : 'ok');
+  google.script.run.save(cond || 1n);
+  // Map / Set violations
+  google.script.run.save(new Map());
+  google.script.run.save(new window.Map());
+  google.script.run.save(new Set([1, 2]));
+  google.script.run.save(new globalThis.Set());
+  google.script.run.save({ tags: new Set() });
+  google.script.run.save(...[new Set([1])]);
+  // RegExp violations
+  google.script.run.save(/foo/gi);
+  google.script.run.save(new RegExp('foo', 'i'));
+  google.script.run.save(RegExp('bar'));
+  google.script.run.save(window.RegExp('baz'));
+  google.script.run.save(new globalThis.RegExp('qux'));
+  google.script.run.save({ pattern: /abc/ });
+  // Numeric TypedArray violations
+  google.script.run.save(new Uint8Array(4));
+  google.script.run.save(new Int32Array([1, 2]));
+  google.script.run.save(new Float64Array(2));
+  google.script.run.save(new Float16Array(2));
+  google.script.run.save(new window.Uint8Array(2));
+  google.script.run.save(Uint8Array.from([1, 2]));
+  google.script.run.save(Uint8Array.of(1, 2));
+  google.script.run.save(globalThis.Float32Array.from([1]));
+  google.script.run.save({ bytes: new Uint8Array(buf) });
+  google.script.run.save(...[new Uint8Array(2)]);
+  // BigInt TypedArray violations (illegal even when spread)
+  google.script.run.save(new BigInt64Array([1n]));
+  google.script.run.save(new BigUint64Array(2));
+  google.script.run.save(BigInt64Array.from([1n]));
+  google.script.run.save(BigUint64Array.of(1n));
+  google.script.run.save([...new BigInt64Array([1n])]);
+  google.script.run.save({ ...new BigInt64Array([1n]) });
+  google.script.run.save(...new BigUint64Array([1n]));
+  // Valid: array & call spread conversion idioms
+  google.script.run.save([...new Set(xs)]);
+  google.script.run.save([...new Uint8Array(buf)]);
+  google.script.run.save([...new Map([['a', 1]])]);
+  google.script.run.save([...Uint8Array.from(xs)]);
+  google.script.run.save([...(cond ? new Set(xs) : [2])]);
+  google.script.run.save(...new Set(xs));
+  google.script.run.save(...new Uint8Array(buf));
+  google.script.run.save(...new Map([['a', 1]]));
+  // Valid: object spread sources yielding {} or plain numeric properties
+  google.script.run.save({ ...new Map(), ...new Set(), .../foo/, ...1n, ...new Uint8Array([1, 2]) });
+  // Valid: safe conversions, property accesses, non-BigInt unary, and non-value positions
+  google.script.run.save(String(1n));
+  google.script.run.save((1n).toString());
+  google.script.run.save(Number(BigInt(1)));
+  google.script.run.save(Array.from(new Set(xs)));
+  google.script.run.save(Object.fromEntries(new Map([['a', 1]])));
+  google.script.run.save(Array.from(new Uint8Array(buf)));
+  google.script.run.save(/foo/g.source);
+  google.script.run.save(/foo/g.test('foo'));
+  google.script.run.save(new Map().size);
+  google.script.run.save(new Set(xs).has(1));
+  google.script.run.save(typeof 1n);
+  google.script.run.save(!1n);
+  google.script.run.save(-new Date());
+  google.script.run.save(1n === 2n);
+  google.script.run.save(1n ? 'ok' : 'no');
+  google.script.run.save(/foo/ && 'ok');
+  google.script.run.save((new Set(), 'ok'));
+  // Ensure inner BigInt in new Date(1n) or inner RegExp in new RegExp(/a/) is not double-reported
+  google.script.run.save(new Date(1n as any));
+  google.script.run.save(new RegExp(/a/));
+  google.script.run.save(BigInt(1n));
+}
+`,
+      'utf8',
+    );
+    const expectedExpanded = [
+      4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 14, 16, 17, 18, 19, 20, 21, 23, 24,
+      25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 44,
+      45, 46, 47, 78, 79, 80,
+    ];
+    expect(getOxlintLines(gasRunOxCfg, gasRunExpandedFile)).toEqual(
+      expectedExpanded,
+    );
+    expect(getEslintLines(gasRunEsCfg, gasRunExpandedFile)).toEqual(
+      expectedExpanded,
+    );
+    expect(getBiomeLines(gasRunBiomeJsCfg, gasRunExpandedFile)).toEqual(
+      expectedExpanded,
+    );
+    expect(getBiomeLines(gasRunBiomeGritCfg, gasRunExpandedFile)).toEqual(
+      expectedExpanded,
+    );
+
+    // 4. Expanded 3-engine semantic shadowing & static bracket notation (Oxlint, ESLint, Biome JS)
+    const gasRunExpandedSemanticFile = join(
+      tempDir,
+      'gas-run-expanded-semantic.ts',
+    );
+    writeFileSync(
+      gasRunExpandedSemanticFile,
+      `declare const google: any;
+type Map = string;
+type BigInt = number;
+export function expandedSemantic(a: Map, b: BigInt) {
+  google.script.run['save'](1n, /foo/, new Set(), new Uint8Array(2));
+  google.script.run.save(window['BigInt'](1), globalThis['Uint8Array']['from']([1]));
+  google.script.run.save(new Map(), BigInt(1));
+  return [a, b];
+}
+export function shadowedExpanded(
+  Map: new () => unknown,
+  Set: new () => unknown,
+  RegExp: any,
+  BigInt: (v: number) => unknown,
+  Uint8Array: any,
+) {
+  google.script.run.save(
+    new Map(),
+    new Set(),
+    new RegExp('a'),
+    RegExp('b'),
+    BigInt(1),
+    -BigInt(2),
+    new Uint8Array(4),
+    Uint8Array.from([1]),
+  );
+}
+`,
+      'utf8',
+    );
+    const expectedExpandedSemantic = [5, 5, 5, 5, 6, 6, 7, 7];
+    expect(getOxlintLines(gasRunOxCfg, gasRunExpandedSemanticFile)).toEqual(
+      expectedExpandedSemantic,
+    );
+    expect(getEslintLines(gasRunEsCfg, gasRunExpandedSemanticFile)).toEqual(
+      expectedExpandedSemantic,
+    );
+    expect(getBiomeLines(gasRunBiomeJsCfg, gasRunExpandedSemanticFile)).toEqual(
+      expectedExpandedSemantic,
+    );
   });
 
   it('enforces all 4 presets (recommended, strict, standalone, client) and severity elevation across Oxlint, ESLint, Biome JS, and Biome GritQL', () => {

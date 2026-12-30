@@ -791,6 +791,93 @@ export const GAS_RUN_BUILDER_METHOD_SET = new Set<string>(
   GAS_RUN_BUILDER_METHODS,
 );
 
+export type GasRunIllegalConstructorKind = 'date' | 'collection' | 'regexp';
+
+export interface GasRunIllegalConstructorSpec {
+  readonly name: string;
+  readonly kind: GasRunIllegalConstructorKind;
+}
+
+/**
+ * Built-in constructors whose instances throw a synchronous TypeError
+ * when passed to `google.script.run` in GAS HtmlService (empirically verified),
+ * grouped by diagnostic/spread kind so ESTree, Biome JS, and GritQL derive from
+ * a single source of truth.
+ */
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS: readonly GasRunIllegalConstructorSpec[] =
+  [
+    { name: 'Date', kind: 'date' },
+    { name: 'Map', kind: 'collection' },
+    { name: 'Set', kind: 'collection' },
+    { name: 'RegExp', kind: 'regexp' },
+  ] as const;
+
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP = new Map<
+  string,
+  GasRunIllegalConstructorKind
+>(GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.map((item) => [item.name, item.kind]));
+
+/**
+ * Built-in constructors whose instances throw a synchronous TypeError
+ * when passed to `google.script.run` in GAS HtmlService (empirically verified).
+ */
+export const GAS_RUN_ILLEGAL_CONSTRUCTORS: readonly string[] =
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.map((item) => item.name);
+
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SET = new Set<string>(
+  GAS_RUN_ILLEGAL_CONSTRUCTORS,
+);
+
+/**
+ * TypedArray constructors whose instances throw a synchronous TypeError
+ * when passed to `google.script.run` in GAS HtmlService (empirically verified
+ * with `Uint8Array`).
+ */
+export const GAS_RUN_ILLEGAL_TYPED_ARRAYS: readonly string[] = [
+  'Int8Array',
+  'Uint8Array',
+  'Uint8ClampedArray',
+  'Int16Array',
+  'Uint16Array',
+  'Int32Array',
+  'Uint32Array',
+  'Float16Array',
+  'Float32Array',
+  'Float64Array',
+  'BigInt64Array',
+  'BigUint64Array',
+] as const;
+
+export const GAS_RUN_ILLEGAL_TYPED_ARRAY_SET = new Set<string>(
+  GAS_RUN_ILLEGAL_TYPED_ARRAYS,
+);
+
+/**
+ * TypedArrays whose elements are `bigint` values — even spreading them into an
+ * array or object yields `bigint` elements/properties, which still throw
+ * `Error: Unknown type: bigint` in `google.script.run`.
+ */
+export const GAS_RUN_BIGINT_TYPED_ARRAYS: readonly string[] = [
+  'BigInt64Array',
+  'BigUint64Array',
+] as const;
+
+export const GAS_RUN_BIGINT_TYPED_ARRAY_SET = new Set<string>(
+  GAS_RUN_BIGINT_TYPED_ARRAYS,
+);
+
+/**
+ * Static factory methods on TypedArray constructors that return a TypedArray instance.
+ */
+export const GAS_RUN_TYPED_ARRAY_FACTORY_METHODS: readonly string[] = [
+  'from',
+  'of',
+] as const;
+
+export const GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET = new Set<string>(
+  GAS_RUN_TYPED_ARRAY_FACTORY_METHODS,
+);
+
 export const RULE_NAMES = [
   'no-unsupported-globals',
   'no-node-builtins',
