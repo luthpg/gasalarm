@@ -791,16 +791,38 @@ export const GAS_RUN_BUILDER_METHOD_SET = new Set<string>(
   GAS_RUN_BUILDER_METHODS,
 );
 
+export type GasRunIllegalConstructorKind = 'date' | 'collection' | 'regexp';
+
+export interface GasRunIllegalConstructorSpec {
+  readonly name: string;
+  readonly kind: GasRunIllegalConstructorKind;
+}
+
+/**
+ * Built-in constructors whose instances throw a synchronous TypeError
+ * when passed to `google.script.run` in GAS HtmlService (empirically verified),
+ * grouped by diagnostic/spread kind so ESTree, Biome JS, and GritQL derive from
+ * a single source of truth.
+ */
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS: readonly GasRunIllegalConstructorSpec[] =
+  [
+    { name: 'Date', kind: 'date' },
+    { name: 'Map', kind: 'collection' },
+    { name: 'Set', kind: 'collection' },
+    { name: 'RegExp', kind: 'regexp' },
+  ] as const;
+
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP = new Map<
+  string,
+  GasRunIllegalConstructorKind
+>(GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.map((item) => [item.name, item.kind]));
+
 /**
  * Built-in constructors whose instances throw a synchronous TypeError
  * when passed to `google.script.run` in GAS HtmlService (empirically verified).
  */
-export const GAS_RUN_ILLEGAL_CONSTRUCTORS: readonly string[] = [
-  'Date',
-  'Map',
-  'Set',
-  'RegExp',
-] as const;
+export const GAS_RUN_ILLEGAL_CONSTRUCTORS: readonly string[] =
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.map((item) => item.name);
 
 export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SET = new Set<string>(
   GAS_RUN_ILLEGAL_CONSTRUCTORS,

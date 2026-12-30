@@ -8,6 +8,9 @@ import {
 import {
   GAS_RUN_BIGINT_TYPED_ARRAY_SET,
   GAS_RUN_BUILDER_METHOD_SET,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SET,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS,
   GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
   GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET,
 } from '../../spec.js';
@@ -36,9 +39,11 @@ function illegalTypedArrayMsg(type: string): string {
   return `Passing a '${type}' (TypedArray) instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain array (e.g. 'Array.from(arr)' for numeric arrays, or 'Array.from(arr, String)' for BigInt64Array/BigUint64Array) or Base64 string before sending.`;
 }
 
-const DATE_SET = new Set(['Date']);
-const COLLECTION_SET = new Set(['Map', 'Set']);
-const REGEXP_SET = new Set(['RegExp']);
+const REGEXP_SET = new Set(
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.filter((s) => s.kind === 'regexp').map(
+    (s) => s.name,
+  ),
+);
 const BIGINT_SET = new Set(['BigInt']);
 
 function unwrapTransparentExpression(
@@ -208,33 +213,30 @@ function inspectArgumentValue(
   if (!unwrapped) return;
 
   if (unwrapped.kind === 'JS_NEW_EXPRESSION') {
-    if (
-      spreadMode !== 'object' &&
-      resolveUnshadowedGlobalName(unwrapped.callee, DATE_SET, model) !== null
-    ) {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_DATE_MSG);
-      return;
-    }
-    const collectionName = resolveUnshadowedGlobalName(
+    const ctorName = resolveUnshadowedGlobalName(
       unwrapped.callee,
-      COLLECTION_SET,
+      GAS_RUN_ILLEGAL_CONSTRUCTOR_SET,
       model,
     );
-    if (collectionName !== null) {
-      if (spreadMode === 'none') {
-        registerDiagnostic(
-          unwrapped,
-          'error',
-          illegalCollectionMsg(collectionName),
-        );
+    if (ctorName !== null) {
+      const kind = GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP.get(ctorName);
+      if (kind === 'date') {
+        if (spreadMode !== 'object') {
+          registerDiagnostic(unwrapped, 'error', ILLEGAL_DATE_MSG);
+        }
+      } else if (kind === 'collection') {
+        if (spreadMode === 'none') {
+          registerDiagnostic(
+            unwrapped,
+            'error',
+            illegalCollectionMsg(ctorName),
+          );
+        }
+      } else if (kind === 'regexp') {
+        if (spreadMode !== 'object') {
+          registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+        }
       }
-      return;
-    }
-    if (
-      spreadMode !== 'object' &&
-      resolveUnshadowedGlobalName(unwrapped.callee, REGEXP_SET, model) !== null
-    ) {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
       return;
     }
     const typedArrayName = resolveUnshadowedGlobalName(

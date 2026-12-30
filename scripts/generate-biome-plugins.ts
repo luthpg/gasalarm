@@ -8,6 +8,7 @@ import {
   GAS_RUN_BIGINT_TYPED_ARRAY_SET,
   GAS_RUN_BIGINT_TYPED_ARRAYS,
   GAS_RUN_BUILDER_METHODS,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS,
   GAS_RUN_ILLEGAL_TYPED_ARRAYS,
   GAS_RUN_TYPED_ARRAY_FACTORY_METHODS,
   GAS_TRIGGER_NAMES,
@@ -681,6 +682,27 @@ function transparentWrappedGritPattern(
 const gasRunBuilderOr = GAS_RUN_BUILDER_METHODS.map((m) => `\`${m}\``).join(
   ', ',
 );
+function gritTokenOr(names: readonly string[]): string {
+  const tokens = names.map((n) => `\`${n}\``);
+  return tokens.length === 1
+    ? (tokens[0] ?? '')
+    : `or { ${tokens.join(', ')} }`;
+}
+const gasRunDateMatcher = gritTokenOr(
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.filter((s) => s.kind === 'date').map(
+    (s) => s.name,
+  ),
+);
+const gasRunCollectionMatcher = gritTokenOr(
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.filter((s) => s.kind === 'collection').map(
+    (s) => s.name,
+  ),
+);
+const gasRunRegExpMatcher = gritTokenOr(
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.filter((s) => s.kind === 'regexp').map(
+    (s) => s.name,
+  ),
+);
 const gasRunNumericTypedArrays = GAS_RUN_ILLEGAL_TYPED_ARRAYS.filter(
   (name) => !GAS_RUN_BIGINT_TYPED_ARRAY_SET.has(name),
 );
@@ -729,18 +751,18 @@ pattern is_terminal_gas_run_call() {
 }
 
 ${transparentWrappedGritPattern('unwrap_date_callee', [
-  '`Date`',
-  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `Date`)',
+  gasRunDateMatcher,
+  `JsStaticMemberExpression(object = unwrap_window_or_global(), member = ${gasRunDateMatcher})`,
 ])}
 
 ${transparentWrappedGritPattern('unwrap_collection_callee', [
-  'or { `Map`, `Set` }',
-  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = or { `Map`, `Set` })',
+  gasRunCollectionMatcher,
+  `JsStaticMemberExpression(object = unwrap_window_or_global(), member = ${gasRunCollectionMatcher})`,
 ])}
 
 ${transparentWrappedGritPattern('unwrap_regexp_callee', [
-  '`RegExp`',
-  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `RegExp`)',
+  gasRunRegExpMatcher,
+  `JsStaticMemberExpression(object = unwrap_window_or_global(), member = ${gasRunRegExpMatcher})`,
 ])}
 
 ${transparentWrappedGritPattern('unwrap_bigint_callee', [

@@ -1,6 +1,9 @@
 import {
   GAS_RUN_BIGINT_TYPED_ARRAY_SET,
   GAS_RUN_BUILDER_METHOD_SET,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SET,
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS,
   GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
   GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET,
 } from '../../spec.js';
@@ -88,9 +91,11 @@ function resolveUnshadowedGlobalName(
   return null;
 }
 
-const DATE_SET = new Set(['Date']);
-const COLLECTION_SET = new Set(['Map', 'Set']);
-const REGEXP_SET = new Set(['RegExp']);
+const REGEXP_SET = new Set(
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.filter((s) => s.kind === 'regexp').map(
+    (s) => s.name,
+  ),
+);
 const BIGINT_SET = new Set(['BigInt']);
 
 /**
@@ -222,33 +227,30 @@ function inspectArgumentValue(
 
   if (unwrapped.type === 'NewExpression') {
     const callee = unwrapped.callee as AstNode | undefined;
-    if (
-      spreadMode !== 'object' &&
-      resolveUnshadowedGlobalName(callee, DATE_SET, context) !== null
-    ) {
-      context.report({ node: unwrapped, messageId: 'illegalDate' });
-      return;
-    }
-    const collectionName = resolveUnshadowedGlobalName(
+    const ctorName = resolveUnshadowedGlobalName(
       callee,
-      COLLECTION_SET,
+      GAS_RUN_ILLEGAL_CONSTRUCTOR_SET,
       context,
     );
-    if (collectionName !== null) {
-      if (spreadMode === 'none') {
-        context.report({
-          node: unwrapped,
-          messageId: 'illegalCollection',
-          data: { type: collectionName },
-        });
+    if (ctorName !== null) {
+      const kind = GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP.get(ctorName);
+      if (kind === 'date') {
+        if (spreadMode !== 'object') {
+          context.report({ node: unwrapped, messageId: 'illegalDate' });
+        }
+      } else if (kind === 'collection') {
+        if (spreadMode === 'none') {
+          context.report({
+            node: unwrapped,
+            messageId: 'illegalCollection',
+            data: { type: ctorName },
+          });
+        }
+      } else if (kind === 'regexp') {
+        if (spreadMode !== 'object') {
+          context.report({ node: unwrapped, messageId: 'illegalRegExp' });
+        }
       }
-      return;
-    }
-    if (
-      spreadMode !== 'object' &&
-      resolveUnshadowedGlobalName(callee, REGEXP_SET, context) !== null
-    ) {
-      context.report({ node: unwrapped, messageId: 'illegalRegExp' });
       return;
     }
     const typedArrayName = resolveUnshadowedGlobalName(
