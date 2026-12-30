@@ -3134,11 +3134,13 @@ export function shadowedTargetGlobals(
     });
   });
 
-  it('detects all loop forms (for...of/in with const/let/var, single-statement, for await, array callbacks, computed member names) and ignores nested non-iteration functions across all 4 engines', () => {
+  it('detects all loop forms (for...of/in with const/let/var, single-statement, for await, array callbacks, computed member names) and ignores non-direct/nested functions across all 4 engines', () => {
     const loopFile = join(tempDir, 'loop-forms.ts');
     writeFileSync(
       loopFile,
-      `export async function allLoopForms(
+      `declare function mk(fn: () => unknown): (x: string) => unknown;
+declare function getArr(fn: () => unknown): string[];
+export async function allLoopForms(
   r: { getValue(): unknown; setFormula(v: string): void; getBackground(): string },
   xs: string[],
   obj: Record<string, string>,
@@ -3166,6 +3168,8 @@ export function shadowedTargetGlobals(
   while (xs.length > 0) r.getValue();
   do r.getValue(); while (false);
   xs.forEach(() => r.getValue());
+  xs.map((() => r.getValue()));
+  xs.map(((function () { return r.getValue(); })));
   xs.reduce((acc, x) => {
     r.setFormula(x);
     return acc;
@@ -3194,7 +3198,13 @@ export function shadowedTargetGlobals(
     };
     void cbComputed;
   });
-  // Outside loop and nested non-iteration functions inside loops must NOT be reported
+  // Non-direct arguments / receiver callbacks / nested functions must NOT be reported
+  xs.map(mk(() => r.getValue()));
+  xs.map(
+    mk(() => r.getValue()),
+    () => r.getValue(),
+  );
+  getArr(() => r.getValue()).map((x) => x);
   r.getValue();
   for (const x of xs) {
     const deferred = () => r.getValue();
@@ -3212,7 +3222,8 @@ export function shadowedTargetGlobals(
       'utf8',
     );
     const expectedLoopLines = [
-      6, 8, 10, 12, 15, 18, 21, 23, 26, 27, 28, 30, 36, 37, 38, 43, 44, 45, 52,
+      8, 10, 12, 14, 17, 20, 23, 25, 28, 29, 30, 31, 32, 34, 40, 41, 42, 47, 48,
+      49, 56, 65,
     ];
     expect(getOxlintLines(oxlintConfigPath, loopFile)).toEqual(
       expectedLoopLines,

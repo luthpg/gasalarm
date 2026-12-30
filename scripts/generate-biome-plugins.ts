@@ -296,19 +296,45 @@ pattern is_loop_function_boundary($target) {
   }
 }
 
-pattern is_array_iter_call() {
+pattern is_array_iter_call_with_cb($cb) {
   or {
 ${arrayLoopPatterns}
+  } where {
+    $cb_args <: some $arg where {
+      or {
+        $cb <: $arg,
+        and {
+          $arg <: JsParenthesizedExpression(),
+          $cb <: within $arg until not JsParenthesizedExpression()
+        }
+      }
+    }
   }
 }
 
 pattern is_array_iter_callback() {
   or {
-    JsArrowFunctionExpression() as $cb where {
-      $cb <: within is_array_iter_call() until is_loop_function_boundary($cb)
-    },
-    JsFunctionExpression() as $cb where {
-      $cb <: within is_array_iter_call() until is_loop_function_boundary($cb)
+    JsArrowFunctionExpression(),
+    JsFunctionExpression()
+  } as $cb where {
+    $cb <: within is_array_iter_call_with_cb($cb) until or {
+      is_loop_function_boundary($cb),
+      JsCallExpression(),
+      JsNewExpression(),
+      JsStaticMemberExpression(),
+      JsComputedMemberExpression(),
+      JsConditionalExpression(),
+      JsLogicalExpression(),
+      JsSequenceExpression(),
+      JsObjectExpression(),
+      JsArrayExpression(),
+      JsAssignmentExpression(),
+      JsVariableDeclarator(),
+      JsReturnStatement(),
+      TsAsExpression(),
+      TsSatisfiesExpression(),
+      TsNonNullAssertionExpression(),
+      TsTypeAssertionExpression()
     }
   }
 }
