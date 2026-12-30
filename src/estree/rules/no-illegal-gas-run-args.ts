@@ -1,4 +1,9 @@
-import { GAS_RUN_BUILDER_METHOD_SET } from '../../spec.js';
+import {
+  GAS_RUN_BIGINT_TYPED_ARRAY_SET,
+  GAS_RUN_BUILDER_METHOD_SET,
+  GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
+  GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET,
+} from '../../spec.js';
 import { getMemberPropertyName, unwrapChainExpression } from '../helpers.js';
 import {
   type AstNode,
@@ -6,6 +11,8 @@ import {
   type RuleContext,
   type RuleModule,
 } from '../types.js';
+
+type SpreadMode = 'none' | 'object' | 'iterable';
 
 function unwrapTransparentExpression(
   node: AstNode | undefined,
@@ -44,6 +51,47 @@ function isUnshadowedGlobalRoot(
   }
   return !isShadowedInScope(context, unwrapped, unwrapped.name);
 }
+
+/**
+ * Resolves an unshadowed global identifier (directly or via `window.` /
+ * `globalThis.`) if its name is in `allowedSet`, returning the matched name.
+ */
+function resolveUnshadowedGlobalName(
+  node: AstNode | undefined,
+  allowedSet: ReadonlySet<string>,
+  context: RuleContext,
+): string | null {
+  const unwrapped = unwrapTransparentExpression(node);
+  if (!unwrapped) return null;
+  if (
+    unwrapped.type === 'Identifier' &&
+    typeof unwrapped.name === 'string' &&
+    allowedSet.has(unwrapped.name) &&
+    !isShadowedInScope(context, unwrapped, unwrapped.name)
+  ) {
+    return unwrapped.name;
+  }
+  if (unwrapped.type === 'MemberExpression') {
+    const prop = getMemberPropertyName(unwrapped);
+    if (
+      prop !== null &&
+      allowedSet.has(prop) &&
+      isUnshadowedGlobalRoot(
+        unwrapped.object as AstNode | undefined,
+        ['window', 'globalThis'],
+        context,
+      )
+    ) {
+      return prop;
+    }
+  }
+  return null;
+}
+
+const DATE_SET = new Set(['Date']);
+const COLLECTION_SET = new Set(['Map', 'Set']);
+const REGEXP_SET = new Set(['RegExp']);
+const BIGINT_SET = new Set(['BigInt']);
 
 /**
  * Matches `google.script.run`, `window.google.script.run`, or
@@ -105,43 +153,181 @@ function isGasRunReceiver(
   return false;
 }
 
-function isDateConstructorCallee(
+function isBigIntLiteralNode(node: AstNode | undefined): boolean {
+  if (!node) return false;
+  if (node.type === 'BigIntLiteral') return true;
+  return node.type === 'Literal' && typeof node.bigint === 'string';
+}
+
+function isRegExpLiteralNode(node: AstNode | undefined): boolean {
+  return (
+    node?.type === 'Literal' &&
+    typeof node.regex === 'object' &&
+    node.regex !== null
+  );
+}
+
+function isDirectBigIntExpression(
   node: AstNode | undefined,
   context: RuleContext,
 ): boolean {
   const unwrapped = unwrapTransparentExpression(node);
   if (!unwrapped) return false;
-  if (isUnshadowedGlobalRoot(unwrapped, ['Date'], context)) {
+  if (isBigIntLiteralNode(unwrapped)) return true;
+  if (
+    unwrapped.type === 'CallExpression' &&
+    resolveUnshadowedGlobalName(
+      unwrapped.callee as AstNode | undefined,
+      BIGINT_SET,
+      context,
+    ) !== null
+  ) {
     return true;
   }
   if (
-    unwrapped.type === 'MemberExpression' &&
-    getMemberPropertyName(unwrapped) === 'Date'
+    unwrapped.type === 'UnaryExpression' &&
+    (unwrapped.operator === '-' || unwrapped.operator === '~')
   ) {
-    return isUnshadowedGlobalRoot(
-      unwrapped.object as AstNode | undefined,
-      ['window', 'globalThis'],
+    return isDirectBigIntExpression(
+      unwrapped.argument as AstNode | undefined,
       context,
     );
   }
   return false;
 }
 
+function reportTypedArrayIfIllegal(
+  node: AstNode,
+  typeName: string,
+  spreadMode: SpreadMode,
+  context: RuleContext,
+): void {
+  if (spreadMode === 'none' || GAS_RUN_BIGINT_TYPED_ARRAY_SET.has(typeName)) {
+    context.report({
+      node,
+      messageId: 'illegalTypedArray',
+      data: { type: typeName },
+    });
+  }
+}
+
 function inspectArgumentValue(
   node: AstNode | undefined | null,
   context: RuleContext,
-  isObjectSpreadSource = false,
+  spreadMode: SpreadMode = 'none',
 ): void {
   if (!node) return;
   const unwrapped = unwrapTransparentExpression(node);
   if (!unwrapped) return;
 
   if (unwrapped.type === 'NewExpression') {
+    const callee = unwrapped.callee as AstNode | undefined;
     if (
-      !isObjectSpreadSource &&
-      isDateConstructorCallee(unwrapped.callee as AstNode | undefined, context)
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(callee, DATE_SET, context) !== null
     ) {
       context.report({ node: unwrapped, messageId: 'illegalDate' });
+      return;
+    }
+    const collectionName = resolveUnshadowedGlobalName(
+      callee,
+      COLLECTION_SET,
+      context,
+    );
+    if (collectionName !== null) {
+      if (spreadMode === 'none') {
+        context.report({
+          node: unwrapped,
+          messageId: 'illegalCollection',
+          data: { type: collectionName },
+        });
+      }
+      return;
+    }
+    if (
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(callee, REGEXP_SET, context) !== null
+    ) {
+      context.report({ node: unwrapped, messageId: 'illegalRegExp' });
+      return;
+    }
+    const typedArrayName = resolveUnshadowedGlobalName(
+      callee,
+      GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
+      context,
+    );
+    if (typedArrayName !== null) {
+      reportTypedArrayIfIllegal(unwrapped, typedArrayName, spreadMode, context);
+    }
+    return;
+  }
+
+  if (unwrapped.type === 'CallExpression') {
+    const callee = unwrapTransparentExpression(
+      unwrapped.callee as AstNode | undefined,
+    );
+    if (
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(callee, BIGINT_SET, context) !== null
+    ) {
+      context.report({ node: unwrapped, messageId: 'illegalBigInt' });
+      return;
+    }
+    if (
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(callee, REGEXP_SET, context) !== null
+    ) {
+      context.report({ node: unwrapped, messageId: 'illegalRegExp' });
+      return;
+    }
+    if (callee?.type === 'MemberExpression') {
+      const factoryMethod = getMemberPropertyName(callee);
+      if (
+        factoryMethod !== null &&
+        GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET.has(factoryMethod)
+      ) {
+        const typedArrayName = resolveUnshadowedGlobalName(
+          callee.object as AstNode | undefined,
+          GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
+          context,
+        );
+        if (typedArrayName !== null) {
+          reportTypedArrayIfIllegal(
+            unwrapped,
+            typedArrayName,
+            spreadMode,
+            context,
+          );
+        }
+      }
+    }
+    return;
+  }
+
+  if (isBigIntLiteralNode(unwrapped)) {
+    if (spreadMode !== 'object') {
+      context.report({ node: unwrapped, messageId: 'illegalBigInt' });
+    }
+    return;
+  }
+
+  if (isRegExpLiteralNode(unwrapped)) {
+    if (spreadMode !== 'object') {
+      context.report({ node: unwrapped, messageId: 'illegalRegExp' });
+    }
+    return;
+  }
+
+  if (unwrapped.type === 'UnaryExpression') {
+    if (
+      spreadMode !== 'object' &&
+      (unwrapped.operator === '-' || unwrapped.operator === '~') &&
+      isDirectBigIntExpression(
+        unwrapped.argument as AstNode | undefined,
+        context,
+      )
+    ) {
+      context.report({ node: unwrapped, messageId: 'illegalBigInt' });
     }
     return;
   }
@@ -150,7 +336,7 @@ function inspectArgumentValue(
     unwrapped.type === 'FunctionExpression' ||
     unwrapped.type === 'ArrowFunctionExpression'
   ) {
-    if (!isObjectSpreadSource) {
+    if (spreadMode !== 'object') {
       context.report({ node: unwrapped, messageId: 'illegalFunction' });
     }
     return;
@@ -160,7 +346,7 @@ function inspectArgumentValue(
     inspectArgumentValue(
       unwrapped.argument as AstNode | undefined,
       context,
-      isObjectSpreadSource,
+      spreadMode === 'object' ? 'object' : 'iterable',
     );
     return;
   }
@@ -169,7 +355,16 @@ function inspectArgumentValue(
     const elements = unwrapped.elements;
     if (Array.isArray(elements)) {
       for (const el of elements as Array<AstNode | null>) {
-        if (el) inspectArgumentValue(el, context, false);
+        if (!el) continue;
+        if (el.type === 'SpreadElement') {
+          inspectArgumentValue(
+            el.argument as AstNode | undefined,
+            context,
+            'iterable',
+          );
+        } else {
+          inspectArgumentValue(el, context, 'none');
+        }
       }
     }
     return;
@@ -180,12 +375,13 @@ function inspectArgumentValue(
     if (Array.isArray(properties)) {
       for (const prop of properties as AstNode[]) {
         if (prop.type === 'SpreadElement') {
-          // Spreading a Date or function directly into an object yields `{}` (no own enumerable properties),
-          // whereas spreading `{ date: new Date() }` or `[new Date()]` copies those illegal property values.
+          // Spreading a Date, Map, Set, RegExp, BigInt, numeric TypedArray, or function directly
+          // into an object yields `{}` or plain numeric properties, whereas spreading `{ date: new Date() }`
+          // or `new BigInt64Array([1n])` copies illegal property values.
           inspectArgumentValue(
             prop.argument as AstNode | undefined,
             context,
-            true,
+            'object',
           );
           continue;
         }
@@ -195,7 +391,11 @@ function inspectArgumentValue(
           context.report({ node: prop, messageId: 'illegalFunction' });
           continue;
         }
-        inspectArgumentValue(prop.value as AstNode | undefined, context, false);
+        inspectArgumentValue(
+          prop.value as AstNode | undefined,
+          context,
+          'none',
+        );
       }
     }
     return;
@@ -205,12 +405,12 @@ function inspectArgumentValue(
     inspectArgumentValue(
       unwrapped.consequent as AstNode | undefined,
       context,
-      isObjectSpreadSource,
+      spreadMode,
     );
     inspectArgumentValue(
       unwrapped.alternate as AstNode | undefined,
       context,
-      isObjectSpreadSource,
+      spreadMode,
     );
     return;
   }
@@ -220,13 +420,13 @@ function inspectArgumentValue(
       inspectArgumentValue(
         unwrapped.left as AstNode | undefined,
         context,
-        isObjectSpreadSource,
+        spreadMode,
       );
     }
     inspectArgumentValue(
       unwrapped.right as AstNode | undefined,
       context,
-      isObjectSpreadSource,
+      spreadMode,
     );
     return;
   }
@@ -237,7 +437,7 @@ function inspectArgumentValue(
       inspectArgumentValue(
         expressions[expressions.length - 1] as AstNode | undefined,
         context,
-        isObjectSpreadSource,
+        spreadMode,
       );
     }
   }
@@ -248,7 +448,7 @@ export const noIllegalGasRunArgs: RuleModule = {
     type: 'problem',
     docs: {
       description:
-        'Disallow passing Date instances or functions as arguments to google.script.run server calls',
+        'Disallow passing non-serializable values (Date, functions, BigInt, Map, Set, RegExp, TypedArrays) as arguments to google.script.run server calls',
       recommended: false,
     },
     schema: [],
@@ -257,6 +457,14 @@ export const noIllegalGasRunArgs: RuleModule = {
         "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.",
       illegalFunction:
         "Passing a function or method to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Only plain JSON-compatible values (excluding Date, functions, and circular references) can be sent; use '.withSuccessHandler()' / '.withFailureHandler()' for callbacks.",
+      illegalBigInt:
+        "Passing a 'BigInt' value to 'google.script.run' throws a synchronous Error ('Unknown type: bigint') at runtime in GAS HtmlService. Convert it to a string (e.g. 'String(value)') or safe number (e.g. 'Number(value)') before sending.",
+      illegalCollection:
+        "Passing a '{{type}}' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain object (e.g. 'Object.fromEntries(map)') or plain array (e.g. 'Array.from(set)' / '[...set]') before sending.",
+      illegalRegExp:
+        "Passing a 'RegExp' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Pass its pattern and flags as a plain object (e.g. '{ source: re.source, flags: re.flags }') or string before sending.",
+      illegalTypedArray:
+        "Passing a '{{type}}' (TypedArray) instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain array (e.g. 'Array.from(arr)' for numeric arrays, or 'Array.from(arr, String)' for BigInt64Array/BigUint64Array) or Base64 string before sending.",
     },
   },
   create(context) {
@@ -280,7 +488,15 @@ export const noIllegalGasRunArgs: RuleModule = {
         const args = node.arguments;
         if (!Array.isArray(args)) return;
         for (const arg of args as AstNode[]) {
-          inspectArgumentValue(arg, context);
+          if (arg.type === 'SpreadElement') {
+            inspectArgumentValue(
+              arg.argument as AstNode | undefined,
+              context,
+              'iterable',
+            );
+          } else {
+            inspectArgumentValue(arg, context, 'none');
+          }
         }
       },
     };

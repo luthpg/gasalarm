@@ -5,17 +5,41 @@ import {
   registerDiagnostic,
   type SemanticModel,
 } from '@biomejs/runtime/plugin';
-import { GAS_RUN_BUILDER_METHOD_SET } from '../../spec.js';
+import {
+  GAS_RUN_BIGINT_TYPED_ARRAY_SET,
+  GAS_RUN_BUILDER_METHOD_SET,
+  GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
+  GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET,
+} from '../../spec.js';
 import {
   getMemberPropertyName,
   isValueShadowed,
   unwrapParenthesized,
 } from '../helpers.js';
 
+type SpreadMode = 'none' | 'object' | 'iterable';
+
 const ILLEGAL_DATE_MSG =
   "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.";
 const ILLEGAL_FUNCTION_MSG =
   "Passing a function or method to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Only plain JSON-compatible values (excluding Date, functions, and circular references) can be sent; use '.withSuccessHandler()' / '.withFailureHandler()' for callbacks.";
+const ILLEGAL_BIGINT_MSG =
+  "Passing a 'BigInt' value to 'google.script.run' throws a synchronous Error ('Unknown type: bigint') at runtime in GAS HtmlService. Convert it to a string (e.g. 'String(value)') or safe number (e.g. 'Number(value)') before sending.";
+const ILLEGAL_REGEXP_MSG =
+  "Passing a 'RegExp' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Pass its pattern and flags as a plain object (e.g. '{ source: re.source, flags: re.flags }') or string before sending.";
+
+function illegalCollectionMsg(type: string): string {
+  return `Passing a '${type}' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain object (e.g. 'Object.fromEntries(map)') or plain array (e.g. 'Array.from(set)' / '[...set]') before sending.`;
+}
+
+function illegalTypedArrayMsg(type: string): string {
+  return `Passing a '${type}' (TypedArray) instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain array (e.g. 'Array.from(arr)' for numeric arrays, or 'Array.from(arr, String)' for BigInt64Array/BigUint64Array) or Base64 string before sending.`;
+}
+
+const DATE_SET = new Set(['Date']);
+const COLLECTION_SET = new Set(['Map', 'Set']);
+const REGEXP_SET = new Set(['RegExp']);
+const BIGINT_SET = new Set(['BigInt']);
 
 function unwrapTransparentExpression(
   node: AnyJsAstNode | undefined,
@@ -59,6 +83,34 @@ function isMemberExpr(node: AnyJsAstNode | undefined): node is Extract<
     node?.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
     node?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
   );
+}
+
+function resolveUnshadowedGlobalName(
+  node: AnyJsAstNode | undefined,
+  allowedSet: ReadonlySet<string>,
+  model: SemanticModel,
+): string | null {
+  const unwrapped = unwrapTransparentExpression(node);
+  if (!unwrapped) return null;
+  if (unwrapped.kind === 'JS_IDENTIFIER_EXPRESSION') {
+    const ref = unwrapped.name;
+    const token = ref?.valueToken;
+    if (ref && token && allowedSet.has(token) && !isValueShadowed(model, ref)) {
+      return token;
+    }
+    return null;
+  }
+  if (isMemberExpr(unwrapped)) {
+    const prop = getMemberPropertyName(unwrapped);
+    if (
+      prop !== null &&
+      allowedSet.has(prop) &&
+      isUnshadowedGlobalRoot(unwrapped.object, ['window', 'globalThis'], model)
+    ) {
+      return prop;
+    }
+  }
+  return null;
 }
 
 /**
@@ -115,39 +167,143 @@ function isGasRunReceiver(
   return false;
 }
 
-function isDateConstructorCallee(
+function isDirectBigIntExpression(
   node: AnyJsAstNode | undefined,
   model: SemanticModel,
 ): boolean {
   const unwrapped = unwrapTransparentExpression(node);
   if (!unwrapped) return false;
-  if (isUnshadowedGlobalRoot(unwrapped, ['Date'], model)) {
+  if (unwrapped.kind === 'JS_BIGINT_LITERAL_EXPRESSION') return true;
+  if (
+    unwrapped.kind === 'JS_CALL_EXPRESSION' &&
+    resolveUnshadowedGlobalName(unwrapped.callee, BIGINT_SET, model) !== null
+  ) {
     return true;
   }
-  if (isMemberExpr(unwrapped) && getMemberPropertyName(unwrapped) === 'Date') {
-    return isUnshadowedGlobalRoot(
-      unwrapped.object,
-      ['window', 'globalThis'],
-      model,
-    );
+  if (
+    unwrapped.kind === 'JS_UNARY_EXPRESSION' &&
+    (unwrapped.operatorToken === '-' || unwrapped.operatorToken === '~')
+  ) {
+    return isDirectBigIntExpression(unwrapped.argument, model);
   }
   return false;
+}
+
+function reportTypedArrayIfIllegal(
+  node: AnyJsAstNode,
+  typeName: string,
+  spreadMode: SpreadMode,
+): void {
+  if (spreadMode === 'none' || GAS_RUN_BIGINT_TYPED_ARRAY_SET.has(typeName)) {
+    registerDiagnostic(node, 'error', illegalTypedArrayMsg(typeName));
+  }
 }
 
 function inspectArgumentValue(
   node: AnyJsAstNode | undefined,
   model: SemanticModel,
-  isObjectSpreadSource = false,
+  spreadMode: SpreadMode = 'none',
 ): void {
   const unwrapped = unwrapTransparentExpression(node);
   if (!unwrapped) return;
 
   if (unwrapped.kind === 'JS_NEW_EXPRESSION') {
     if (
-      !isObjectSpreadSource &&
-      isDateConstructorCallee(unwrapped.callee, model)
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(unwrapped.callee, DATE_SET, model) !== null
     ) {
       registerDiagnostic(unwrapped, 'error', ILLEGAL_DATE_MSG);
+      return;
+    }
+    const collectionName = resolveUnshadowedGlobalName(
+      unwrapped.callee,
+      COLLECTION_SET,
+      model,
+    );
+    if (collectionName !== null) {
+      if (spreadMode === 'none') {
+        registerDiagnostic(
+          unwrapped,
+          'error',
+          illegalCollectionMsg(collectionName),
+        );
+      }
+      return;
+    }
+    if (
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(unwrapped.callee, REGEXP_SET, model) !== null
+    ) {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+      return;
+    }
+    const typedArrayName = resolveUnshadowedGlobalName(
+      unwrapped.callee,
+      GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
+      model,
+    );
+    if (typedArrayName !== null) {
+      reportTypedArrayIfIllegal(unwrapped, typedArrayName, spreadMode);
+    }
+    return;
+  }
+
+  if (unwrapped.kind === 'JS_CALL_EXPRESSION') {
+    const callee = unwrapTransparentExpression(unwrapped.callee);
+    if (
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(callee, BIGINT_SET, model) !== null
+    ) {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_BIGINT_MSG);
+      return;
+    }
+    if (
+      spreadMode !== 'object' &&
+      resolveUnshadowedGlobalName(callee, REGEXP_SET, model) !== null
+    ) {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+      return;
+    }
+    if (isMemberExpr(callee)) {
+      const factoryMethod = getMemberPropertyName(callee);
+      if (
+        factoryMethod !== null &&
+        GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET.has(factoryMethod)
+      ) {
+        const typedArrayName = resolveUnshadowedGlobalName(
+          callee.object,
+          GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
+          model,
+        );
+        if (typedArrayName !== null) {
+          reportTypedArrayIfIllegal(unwrapped, typedArrayName, spreadMode);
+        }
+      }
+    }
+    return;
+  }
+
+  if (unwrapped.kind === 'JS_BIGINT_LITERAL_EXPRESSION') {
+    if (spreadMode !== 'object') {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_BIGINT_MSG);
+    }
+    return;
+  }
+
+  if (unwrapped.kind === 'JS_REGEX_LITERAL_EXPRESSION') {
+    if (spreadMode !== 'object') {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+    }
+    return;
+  }
+
+  if (unwrapped.kind === 'JS_UNARY_EXPRESSION') {
+    if (
+      spreadMode !== 'object' &&
+      (unwrapped.operatorToken === '-' || unwrapped.operatorToken === '~') &&
+      isDirectBigIntExpression(unwrapped.argument, model)
+    ) {
+      registerDiagnostic(unwrapped, 'error', ILLEGAL_BIGINT_MSG);
     }
     return;
   }
@@ -156,21 +312,29 @@ function inspectArgumentValue(
     unwrapped.kind === 'JS_FUNCTION_EXPRESSION' ||
     unwrapped.kind === 'JS_ARROW_FUNCTION_EXPRESSION'
   ) {
-    if (!isObjectSpreadSource) {
+    if (spreadMode !== 'object') {
       registerDiagnostic(unwrapped, 'error', ILLEGAL_FUNCTION_MSG);
     }
     return;
   }
 
   if (unwrapped.kind === 'JS_SPREAD') {
-    inspectArgumentValue(unwrapped.argument, model, isObjectSpreadSource);
+    inspectArgumentValue(
+      unwrapped.argument,
+      model,
+      spreadMode === 'object' ? 'object' : 'iterable',
+    );
     return;
   }
 
   if (unwrapped.kind === 'JS_ARRAY_EXPRESSION') {
     for (const el of unwrapped.elements) {
       if (el.kind === 'JS_ARRAY_HOLE') continue;
-      inspectArgumentValue(el, model, false);
+      if (el.kind === 'JS_SPREAD') {
+        inspectArgumentValue(el.argument, model, 'iterable');
+      } else {
+        inspectArgumentValue(el, model, 'none');
+      }
     }
     return;
   }
@@ -182,34 +346,32 @@ function inspectArgumentValue(
         continue;
       }
       if (member.kind === 'JS_PROPERTY_OBJECT_MEMBER') {
-        inspectArgumentValue(member.value, model, false);
+        inspectArgumentValue(member.value, model, 'none');
         continue;
       }
       if (member.kind === 'JS_SPREAD') {
-        // Spreading a Date or function directly into an object yields `{}` (no own enumerable properties),
-        // whereas spreading `{ date: new Date() }` or `[new Date()]` copies those illegal property values.
-        inspectArgumentValue(member.argument, model, true);
+        inspectArgumentValue(member.argument, model, 'object');
       }
     }
     return;
   }
 
   if (unwrapped.kind === 'JS_CONDITIONAL_EXPRESSION') {
-    inspectArgumentValue(unwrapped.consequent, model, isObjectSpreadSource);
-    inspectArgumentValue(unwrapped.alternate, model, isObjectSpreadSource);
+    inspectArgumentValue(unwrapped.consequent, model, spreadMode);
+    inspectArgumentValue(unwrapped.alternate, model, spreadMode);
     return;
   }
 
   if (unwrapped.kind === 'JS_LOGICAL_EXPRESSION') {
     if (unwrapped.operatorToken !== '&&') {
-      inspectArgumentValue(unwrapped.left, model, isObjectSpreadSource);
+      inspectArgumentValue(unwrapped.left, model, spreadMode);
     }
-    inspectArgumentValue(unwrapped.right, model, isObjectSpreadSource);
+    inspectArgumentValue(unwrapped.right, model, spreadMode);
     return;
   }
 
   if (unwrapped.kind === 'JS_SEQUENCE_EXPRESSION') {
-    inspectArgumentValue(unwrapped.right, model, isObjectSpreadSource);
+    inspectArgumentValue(unwrapped.right, model, spreadMode);
   }
 }
 
@@ -232,7 +394,11 @@ export const noIllegalGasRunArgs = defineRule({
     const args = node.arguments?.args;
     if (!args) return;
     for (const arg of args) {
-      inspectArgumentValue(arg, context.model);
+      if (arg.kind === 'JS_SPREAD') {
+        inspectArgumentValue(arg.argument, context.model, 'iterable');
+      } else {
+        inspectArgumentValue(arg, context.model, 'none');
+      }
     }
   },
 });

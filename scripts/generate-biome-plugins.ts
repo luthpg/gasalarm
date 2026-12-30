@@ -5,7 +5,11 @@ import {
   BIOME_INFO_RULE_NAMES,
   CLIENT_RULE_NAMES,
   CONTAINER_BOUND_APIS,
+  GAS_RUN_BIGINT_TYPED_ARRAY_SET,
+  GAS_RUN_BIGINT_TYPED_ARRAYS,
   GAS_RUN_BUILDER_METHODS,
+  GAS_RUN_ILLEGAL_TYPED_ARRAYS,
+  GAS_RUN_TYPED_ARRAY_FACTORY_METHODS,
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
@@ -677,6 +681,19 @@ function transparentWrappedGritPattern(
 const gasRunBuilderOr = GAS_RUN_BUILDER_METHODS.map((m) => `\`${m}\``).join(
   ', ',
 );
+const gasRunNumericTypedArrays = GAS_RUN_ILLEGAL_TYPED_ARRAYS.filter(
+  (name) => !GAS_RUN_BIGINT_TYPED_ARRAY_SET.has(name),
+);
+const gasRunNumericTypedArrayOr = gasRunNumericTypedArrays
+  .map((n) => `\`${n}\``)
+  .join(', ');
+const gasRunBigIntTypedArrayOr = GAS_RUN_BIGINT_TYPED_ARRAYS.map(
+  (n) => `\`${n}\``,
+).join(', ');
+const gasRunTypedArrayFactoryOr = GAS_RUN_TYPED_ARRAY_FACTORY_METHODS.map(
+  (m) => `\`${m}\``,
+).join(', ');
+
 const illegalGasRunArgsGrit = `
 language js(typescript);
 
@@ -714,6 +731,46 @@ pattern is_terminal_gas_run_call() {
 ${transparentWrappedGritPattern('unwrap_date_callee', [
   '`Date`',
   'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `Date`)',
+])}
+
+${transparentWrappedGritPattern('unwrap_collection_callee', [
+  'or { `Map`, `Set` }',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = or { `Map`, `Set` })',
+])}
+
+${transparentWrappedGritPattern('unwrap_regexp_callee', [
+  '`RegExp`',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `RegExp`)',
+])}
+
+${transparentWrappedGritPattern('unwrap_bigint_callee', [
+  '`BigInt`',
+  'JsStaticMemberExpression(object = unwrap_window_or_global(), member = `BigInt`)',
+])}
+
+${transparentWrappedGritPattern('unwrap_numeric_typed_array_ctor', [
+  `or { ${gasRunNumericTypedArrayOr} }`,
+  `JsStaticMemberExpression(object = unwrap_window_or_global(), member = or { ${gasRunNumericTypedArrayOr} })`,
+])}
+
+${transparentWrappedGritPattern('unwrap_bigint_typed_array_ctor', [
+  `or { ${gasRunBigIntTypedArrayOr} }`,
+  `JsStaticMemberExpression(object = unwrap_window_or_global(), member = or { ${gasRunBigIntTypedArrayOr} })`,
+])}
+
+${transparentWrappedGritPattern('unwrap_numeric_typed_array_factory_callee', [
+  `JsStaticMemberExpression(object = unwrap_numeric_typed_array_ctor(), member = or { ${gasRunTypedArrayFactoryOr} })`,
+])}
+
+${transparentWrappedGritPattern('unwrap_bigint_typed_array_factory_callee', [
+  `JsStaticMemberExpression(object = unwrap_bigint_typed_array_ctor(), member = or { ${gasRunTypedArrayFactoryOr} })`,
+])}
+
+${transparentWrappedGritPattern('unwrap_bigint_expr', [
+  'JsBigintLiteralExpression()',
+  'JsCallExpression(callee = unwrap_bigint_callee())',
+  '`-$a` where { $a <: unwrap_bigint_expr() }',
+  '`~$a` where { $a <: unwrap_bigint_expr() }',
 ])}
 
 pattern gas_run_arg_barrier() {
@@ -758,6 +815,70 @@ or {
     register_diagnostic(
       span = $bad,
       message = "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.",
+      severity = "error"
+    )
+  },
+  JsNewExpression(callee = unwrap_collection_callee()) as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within JsSpread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a 'Map' or 'Set' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain object (e.g. 'Object.fromEntries(map)') or plain array (e.g. 'Array.from(set)' / '[...set]') before sending.",
+      severity = "error"
+    )
+  },
+  or {
+    JsRegexLiteralExpression(),
+    JsNewExpression(callee = unwrap_regexp_callee()),
+    JsCallExpression(callee = unwrap_regexp_callee())
+  } as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a 'RegExp' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Pass its pattern and flags as a plain object (e.g. '{ source: re.source, flags: re.flags }') or string before sending.",
+      severity = "error"
+    )
+  },
+  or {
+    JsBigintLiteralExpression(),
+    JsCallExpression(callee = unwrap_bigint_callee()),
+    \`-$a\` where { $a <: unwrap_bigint_expr() },
+    \`~$a\` where { $a <: unwrap_bigint_expr() }
+  } as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within is_object_spread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a 'BigInt' value to 'google.script.run' throws a synchronous Error ('Unknown type: bigint') at runtime in GAS HtmlService. Convert it to a string (e.g. 'String(value)') or safe number (e.g. 'Number(value)') before sending.",
+      severity = "error"
+    )
+  },
+  or {
+    JsNewExpression(callee = unwrap_numeric_typed_array_ctor()),
+    JsCallExpression(callee = unwrap_numeric_typed_array_factory_callee())
+  } as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    not $bad <: within JsSpread() until or { is_terminal_gas_run_call(), JsObjectExpression(), JsArrayExpression() },
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a TypedArray instance (e.g. 'Uint8Array') to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain array (e.g. 'Array.from(arr)' for numeric arrays, or 'Array.from(arr, String)' for BigInt64Array/BigUint64Array) or Base64 string before sending.",
+      severity = "error"
+    )
+  },
+  or {
+    JsNewExpression(callee = unwrap_bigint_typed_array_ctor()),
+    JsCallExpression(callee = unwrap_bigint_typed_array_factory_callee())
+  } as $bad where {
+    $bad <: within is_terminal_gas_run_call() until gas_run_arg_barrier(),
+    not $bad <: within is_non_value_position($bad) until is_terminal_gas_run_call(),
+    register_diagnostic(
+      span = $bad,
+      message = "Passing a TypedArray instance (e.g. 'BigInt64Array') to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to a plain array (e.g. 'Array.from(arr)' for numeric arrays, or 'Array.from(arr, String)' for BigInt64Array/BigUint64Array) or Base64 string before sending.",
       severity = "error"
     )
   },
