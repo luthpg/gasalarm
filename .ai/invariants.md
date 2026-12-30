@@ -4,7 +4,7 @@
 
 - `package.json` の `exports` サブパス（`.`, `./oxlint`, `./eslint`, `./spec`, `./biome`, `./biome/*`）を無断で削除・リネームしない。
 - `RULE_NAMES` の各ルール ID、`plugin.meta.name`（`'gasalarm'`）、`recommendedRules` のデフォルト重要度、公開 ESTree オプションスキーマ（`allow`, `additionalCalls`）、および Suggestion `messageId` を破壊的に変更しない。
-- `src/spec.ts` の公開定数（`UNSUPPORTED_GLOBALS`, `NODE_BUILTINS`, `GAS_TRIGGER_NAMES`, `LOOP_SENSITIVE_APIS`）や各エントリのフィールドを削除・改名しない。
+- `src/spec.ts` の公開定数（`UNSUPPORTED_GLOBALS`, `NODE_BUILTINS`, `GAS_TRIGGER_NAMES`, `LOOP_SENSITIVE_APIS`, `GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS`, `GAS_RUN_ILLEGAL_CONSTRUCTORS`, `GAS_RUN_ILLEGAL_TYPED_ARRAYS` 等）や各エントリのフィールドを削除・改名しない。
 - 既存コードが新規エラーになるルール追加・検知範囲拡大は、ユーザー合意のうえ SemVer 影響を確認してから行う。
 
 ## 2. パッケージング・型整合性
