@@ -365,21 +365,35 @@ export default [
       ROOT,
     );
     expect(res.status).not.toBe(0);
-    expect(res.output).toContain("Global 'fetch' is unavailable");
-    expect(res.output).toContain("Global 'setTimeout' is unavailable");
     expect(res.output).toContain(
-      "Node.js built-in module 'node:fs' is unavailable",
-    );
-    expect(res.output).toContain("Private class field '#secret'");
-    expect(res.output).toContain("Static class field 'version'");
-    expect(res.output).toContain("GAS entrypoint 'doGet' must not be async");
-    expect(res.output).toContain("Avoid calling 'getValue()' inside a loop");
-    expect(res.output).toContain("Dynamic 'import()' is unsupported");
-    expect(res.output).toContain(
-      "Avoid calling GAS service 'PropertiesService' at the top level",
+      "[gasalarm/no-unsupported-globals] Global 'fetch' is unavailable",
     );
     expect(res.output).toContain(
-      "API 'SpreadsheetApp.openById()' cannot be used inside simple trigger 'onOpen'",
+      "[gasalarm/no-unsupported-globals] Global 'setTimeout' is unavailable",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-node-builtins] Node.js built-in module 'node:fs' is unavailable",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-private-fields] Private class field '#secret'",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-static-class-fields] Static class field 'version'",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-async-trigger] GAS entrypoint 'doGet' must not be async",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-api-in-loop] Avoid calling 'getValue()' inside a loop",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-unsupported-syntax] Dynamic 'import()' is unsupported",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-top-level-side-effects] Avoid calling GAS service 'PropertiesService' at the top level",
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-simple-trigger-restricted-api] API 'SpreadsheetApp.openById()' cannot be used inside simple trigger 'onOpen'",
     );
   });
 
@@ -405,19 +419,35 @@ export default [
       ROOT,
     );
     expect(res.status).not.toBe(0);
-    expect(res.output).toContain("Global 'fetch' is unavailable");
-    expect(res.output).toContain("Global 'setTimeout' is unavailable");
-    expect(res.output).toContain('Node.js built-in module is unavailable');
-    expect(res.output).toContain('Private class field');
-    expect(res.output).toContain('Static class field');
-    expect(res.output).toContain('GAS entrypoint must not be async');
     expect(res.output).toContain(
-      'Avoid calling single-cell/single-row GAS APIs inside a loop',
+      "[gasalarm/no-unsupported-globals] Global 'fetch' is unavailable",
     );
-    expect(res.output).toContain("Dynamic 'import()' is unsupported");
-    expect(res.output).toContain('Avoid calling GAS service at the top level');
     expect(res.output).toContain(
-      'This API cannot be used inside simple triggers',
+      "[gasalarm/no-unsupported-globals] Global 'setTimeout' is unavailable",
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-node-builtins] Node.js built-in module is unavailable',
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-private-fields] Private class field',
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-static-class-fields] Static class field',
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-async-trigger] GAS entrypoint must not be async',
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-api-in-loop] Avoid calling single-cell/single-row GAS APIs inside a loop',
+    );
+    expect(res.output).toContain(
+      "[gasalarm/no-unsupported-syntax] Dynamic 'import()' is unsupported",
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-top-level-side-effects] Avoid calling GAS service at the top level',
+    );
+    expect(res.output).toContain(
+      '[gasalarm/no-simple-trigger-restricted-api] This API cannot be used inside simple triggers',
     );
   });
 
@@ -673,10 +703,10 @@ export function methodBoundaries(xs: number[], range: { getValue(): unknown }) {
       .filter((d) => d.code?.value === 'plugin')
       .map((d) => d.message);
     expect(messages).toContain(
-      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+      "[gasalarm/no-node-builtins] Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
     );
     expect(messages).toContain(
-      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+      "[gasalarm/no-node-builtins] Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
     );
     for (const msg of messages) {
       expect(msg).not.toContain('\\u{66}');
@@ -756,10 +786,10 @@ export default [
       .filter((d) => d.code?.value === 'plugin')
       .map((d) => d.message);
     expect(messages).toContain(
-      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+      "[gasalarm/no-node-builtins] Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
     );
     expect(messages).toContain(
-      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+      "[gasalarm/no-node-builtins] Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
     );
     for (const msg of messages) {
       expect(msg).not.toContain('\\146');
@@ -816,10 +846,10 @@ export default [
       .filter((d) => d.code?.value === 'plugin')
       .map((d) => d.message);
     expect(messages).toContain(
-      "Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+      "[gasalarm/no-node-builtins] Node.js built-in module 'fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
     );
     expect(messages).toContain(
-      "Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
+      "[gasalarm/no-node-builtins] Node.js built-in module 'node:fs' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.",
     );
     for (const msg of messages) {
       expect(msg).not.toContain('\\u0066');
@@ -3102,5 +3132,252 @@ export function shadowedTargetGlobals(
         ),
       ).toHaveLength(2);
     });
+  });
+
+  it('detects all loop forms (for...of/in with const/let/var, single-statement, for await, array callbacks, computed member names) and ignores non-direct/nested functions across all 4 engines', () => {
+    const loopFile = join(tempDir, 'loop-forms.ts');
+    writeFileSync(
+      loopFile,
+      `declare function mk(fn: () => unknown): (x: string) => unknown;
+declare function getArr(fn: () => unknown): string[];
+export async function allLoopForms(
+  r: { getValue(): unknown; setFormula(v: string): void; getBackground(): string },
+  xs: string[],
+  obj: Record<string, string>,
+) {
+  for (let i = 0; i < xs.length; i++) r.getValue();
+  for (const x of xs) {
+    r.setFormula(x);
+  }
+  for (let x of xs) r.getValue();
+  for (var x of xs) {
+    r.getValue();
+  }
+  for await (const x of xs as unknown as AsyncIterable<string>) {
+    r.setFormula(x);
+  }
+  for (const k in obj) {
+    r.getBackground();
+    void k;
+  }
+  for (let k in obj) r.getValue();
+  for (var k in obj) {
+    r.getValue();
+    void k;
+  }
+  while (xs.length > 0) r.getValue();
+  do r.getValue(); while (false);
+  xs.forEach(() => r.getValue());
+  xs.map((() => r.getValue()));
+  xs.map(((function () { return r.getValue(); })));
+  xs.reduce((acc, x) => {
+    r.setFormula(x);
+    return acc;
+  }, 0);
+  // Computed method/getter/setter names evaluate per iteration and must be reported
+  for (const x of xs) {
+    const computedObj = {
+      [String(r.getValue())]() {},
+      get [String(r.getValue())]() { return x; },
+      set [String(r.getValue())](_v: string) {},
+      method(p = r.getValue()) { return [p, r.getValue()]; },
+      nested() { return { [String(r.getValue())]() {} }; },
+    };
+    class ComputedClass {
+      [String(r.getValue())]() {}
+      get [String(r.getValue())]() { return x; }
+      set [String(r.getValue())](_v: string) {}
+      method(p = r.getValue()) { return [p, r.getValue()]; }
+    }
+    void [computedObj, ComputedClass];
+  }
+  xs.forEach(() => {
+    const cbComputed = {
+      [String(r.getValue())]() {},
+      method() { return r.getValue(); },
+    };
+    void cbComputed;
+  });
+  // Non-direct arguments / receiver callbacks / nested functions must NOT be reported
+  xs.map(mk(() => r.getValue()));
+  xs.map(
+    mk(() => r.getValue()),
+    () => r.getValue(),
+  );
+  getArr(() => r.getValue()).map((x) => x);
+  r.getValue();
+  for (const x of xs) {
+    const deferred = () => r.getValue();
+    function helper() {
+      return r.getValue();
+    }
+    void [x, deferred, helper];
+  }
+  xs.forEach(() => {
+    const nested = () => r.getValue();
+    void nested;
+  });
+}
+`,
+      'utf8',
+    );
+    const expectedLoopLines = [
+      8, 10, 12, 14, 17, 20, 23, 25, 28, 29, 30, 31, 32, 34, 40, 41, 42, 47, 48,
+      49, 56, 65,
+    ];
+    expect(getOxlintLines(oxlintConfigPath, loopFile)).toEqual(
+      expectedLoopLines,
+    );
+    expect(getEslintLines(eslintConfigPath, loopFile)).toEqual(
+      expectedLoopLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, loopFile)).toEqual(
+      expectedLoopLines,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, loopFile)).toEqual(
+      expectedLoopLines,
+    );
+  });
+
+  it('reports shorthand object property { fetch } once and ignores destructuring bindings across Oxlint, ESLint, and Biome JS', () => {
+    const shorthandFile = join(tempDir, 'shorthand-fetch.ts');
+    writeFileSync(
+      shorthandFile,
+      `export function exportShorthand() {
+  return { fetch };
+}
+export function destructuredVar(obj: { fetch: unknown; a?: unknown }) {
+  const { fetch } = obj;
+  const { a: setTimeout } = obj;
+  return [fetch, setTimeout];
+}
+export function destructuredParam({ fetch }: { fetch: unknown }) {
+  return fetch;
+}
+export function destructuredDefault(obj: { a?: unknown }) {
+  const { a = fetch } = obj;
+  return a;
+}
+`,
+      'utf8',
+    );
+    const expectedLines = [2, 13];
+    expect(getOxlintLines(oxlintConfigPath, shorthandFile)).toEqual(
+      expectedLines,
+    );
+    expect(getEslintLines(eslintConfigPath, shorthandFile)).toEqual(
+      expectedLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, shorthandFile)).toEqual(
+      expectedLines,
+    );
+  });
+
+  it('supports Biome local suppression (// biome-ignore lint/plugin:) and combining presets/strict with no-container-bound-api without duplicate diagnostics', () => {
+    const biomeWorkspace = join(tempDir, 'biome-recipes');
+    mkdirSync(join(biomeWorkspace, 'node_modules', '@ciderjs'), {
+      recursive: true,
+    });
+    symlinkSync(
+      ROOT,
+      join(biomeWorkspace, 'node_modules', '@ciderjs', 'gasalarm'),
+      'junction',
+    );
+
+    // 1. // biome-ignore lint/plugin: suppresses both Biome JS and GritQL plugin diagnostics
+    const suppressFile = join(biomeWorkspace, 'suppress.ts');
+    writeFileSync(
+      suppressFile,
+      `export function scanSheets(ss: { getSheets(): Array<{ getRange(r: number, c: number): { getValue(): unknown; setValue(v: string): void } }> }) {
+  for (const sheet of ss.getSheets()) {
+    // biome-ignore lint/plugin: intentional cross-sheet A1 marker scan
+    sheet.getRange(1, 1).getValue();
+    sheet.getRange(1, 1).setValue('ok');
+  }
+}
+`,
+      'utf8',
+    );
+
+    for (const preset of ['recommended', 'recommended-grit']) {
+      const cfg = join(biomeWorkspace, `biome.${preset}.json`);
+      writeFileSync(
+        cfg,
+        JSON.stringify({
+          linter: { enabled: true, rules: { preset: 'none' } },
+          plugins: [`@ciderjs/gasalarm/presets/${preset}`],
+        }),
+        'utf8',
+      );
+      expect(getBiomeLines(cfg, suppressFile)).toEqual([5]);
+    }
+
+    // 2. presets/strict + @ciderjs/gasalarm/no-container-bound-api produces exact 3 errors with no duplicates
+    const comboDir = join(biomeWorkspace, 'server');
+    mkdirSync(comboDir, { recursive: true });
+    const comboFile = join(comboDir, 'app.ts');
+    writeFileSync(
+      comboFile,
+      `const cached = PropertiesService.getScriptProperties().getProperty('k');
+export function run(r: { getValue(): unknown }, xs: number[]) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  for (const x of xs) {
+    r.getValue();
+    void x;
+  }
+  return [cached, ss];
+}
+`,
+      'utf8',
+    );
+    const comboCfg = join(biomeWorkspace, 'biome.combo.json');
+    writeFileSync(
+      comboCfg,
+      JSON.stringify({
+        linter: { enabled: true, rules: { preset: 'none' } },
+        plugins: [
+          { path: '@ciderjs/gasalarm/presets/strict', includes: ['server/**'] },
+          {
+            path: '@ciderjs/gasalarm/no-container-bound-api',
+            includes: ['server/**'],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const comboRes = runCommand(
+      BIOME_BIN,
+      ['lint', '--config-path', comboCfg, '--reporter=rdjson', comboFile],
+      biomeWorkspace,
+    );
+    expect(comboRes.status).not.toBe(0);
+    const parsed = JSON.parse(
+      comboRes.stdout.slice(comboRes.stdout.indexOf('{')),
+    ) as {
+      diagnostics: Array<{
+        severity?: string;
+        message: string;
+        location?: { range?: { start?: { line?: number } } };
+      }>;
+    };
+    expect(
+      parsed.diagnostics.map((d) => ({
+        line: d.location?.range?.start?.line,
+        severity: d.severity,
+      })),
+    ).toEqual([
+      { line: 1, severity: 'ERROR' },
+      { line: 3, severity: 'ERROR' },
+      { line: 5, severity: 'ERROR' },
+    ]);
+    expect(parsed.diagnostics[0]?.message).toMatch(
+      /^\[gasalarm\/no-top-level-side-effects\] /,
+    );
+    expect(parsed.diagnostics[1]?.message).toMatch(
+      /^\[gasalarm\/no-container-bound-api\] /,
+    );
+    expect(parsed.diagnostics[2]?.message).toMatch(
+      /^\[gasalarm\/no-api-in-loop\] /,
+    );
   });
 });

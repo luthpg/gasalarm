@@ -16,6 +16,7 @@
 | `src/estree/types.ts` | 最小限の ESTree 型定義（`AstNode`, `RuleContext`, `RuleModule`）と `isShadowedInScope` / `isValueScopeVariable` | 外部依存なし |
 | `src/estree/helpers.ts` | ESTree 共通ヘルパー（静的文字列抽出、AST 走査、トップレベル関数収集、`Protection` 由来判定、シンプルトリガー制限 API 分類） | `src/spec.ts`, `src/estree/types.ts` |
 | `src/estree/rules/*.ts` | 12 ルールの ESTree 個別実装 | `src/spec.ts`, `src/estree/{types,helpers}.ts` のみ |
+| `src/biome/diagnostic.ts` | Biome JS プラグイン共通の `[gasalarm/<rule>] ` プレフィックス付き診断報告ヘルパー（`reportBiomeDiagnostic`） | `@biomejs/runtime/plugin`, `src/spec.ts` |
 | `src/biome/helpers.ts` | Biome JS プラグイン用 CST/Semantic 判定ヘルパー（`isValueShadowed`, `unwrapParenthesized`, `decodeJsStringLiteral` 等） | `@biomejs/runtime/plugin`, `src/spec.ts` |
 | `src/biome/simple-trigger-helpers.ts` | Biome JS プラグイン用シンプルトリガー関数収集・間接呼び出し追跡・`Protection` 由来判定ヘルパー | `@biomejs/runtime/plugin`, `src/spec.ts`, `src/biome/helpers.ts` |
 | `src/biome/rules/*.ts` | 12 ルールの Biome v2.6 JS プラグイン個別実装 | `@biomejs/runtime/plugin`, `src/spec.ts`, `src/biome/*.ts` |

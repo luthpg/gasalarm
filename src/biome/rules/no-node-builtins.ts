@@ -1,9 +1,5 @@
-import {
-  type AnyJsAstNode,
-  ast,
-  defineRule,
-  registerDiagnostic,
-} from '@biomejs/runtime/plugin';
+import { type AnyJsAstNode, ast, defineRule } from '@biomejs/runtime/plugin';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   getStringLiteralText,
   isNodeBuiltinSpecifier,
@@ -16,7 +12,8 @@ function reportIfNodeBuiltin(
 ): void {
   const value = getStringLiteralText(sourceNode);
   if (value && isNodeBuiltinSpecifier(value)) {
-    registerDiagnostic(
+    reportBiomeDiagnostic(
+      'no-node-builtins',
       reportNode,
       'error',
       `Node.js built-in module '${value}' is unavailable in Google Apps Script V8 runtime. Use GAS built-in services (Utilities, DriveApp, UrlFetchApp, etc.) instead.`,

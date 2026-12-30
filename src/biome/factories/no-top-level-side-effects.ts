@@ -3,9 +3,9 @@ import {
   ast,
   defineRule,
   nodeKinds,
-  registerDiagnostic,
 } from '@biomejs/runtime/plugin';
 import { TOP_LEVEL_SENSITIVE_SERVICE_SET } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import { isValueShadowed, unwrapParenthesized } from '../helpers.js';
 
 const NON_TOP_LEVEL_BOUNDARIES = nodeKinds(
@@ -66,7 +66,8 @@ export function createNoTopLevelSideEffectsRule(severity: 'warning' | 'error') {
       if (!isAtTopLevel(node)) return;
       if (isValueShadowed(context.model, ref)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-top-level-side-effects',
         node,
         severity,
         `Avoid calling GAS service '${service}' at the top level. Top-level service calls run on every trigger invocation (including simple triggers under AuthMode.LIMITED) and add startup latency. Move the call inside a function.`,

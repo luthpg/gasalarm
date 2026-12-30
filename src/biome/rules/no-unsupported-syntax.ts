@@ -3,8 +3,8 @@ import {
   ast,
   defineRule,
   nodeKinds,
-  registerDiagnostic,
 } from '@biomejs/runtime/plugin';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   getStringLiteralText,
   isNodeBuiltinSpecifier,
@@ -81,7 +81,8 @@ export const noUnsupportedSyntax = defineRule({
   run(node, context) {
     if (node.kind === 'JS_AWAIT_EXPRESSION') {
       if (!isInsideFunction(node)) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-unsupported-syntax',
           node,
           'error',
           "Top-level 'await' is unsupported in Google Apps Script V8 runtime. Run asynchronous logic synchronously or remove top-level await.",
@@ -92,7 +93,8 @@ export const noUnsupportedSyntax = defineRule({
 
     if (node.kind === 'JS_FOR_OF_STATEMENT') {
       if (node.awaitToken !== undefined && !isInsideFunction(node)) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-unsupported-syntax',
           node,
           'error',
           "Top-level 'for await...of' is unsupported in Google Apps Script V8 runtime. Use synchronous iteration instead.",
@@ -108,7 +110,8 @@ export const noUnsupportedSyntax = defineRule({
         // Handled by gasalarm/no-node-builtins to avoid duplicate diagnostics
         return;
       }
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-syntax',
         node,
         'error',
         "Dynamic 'import()' is unsupported in Google Apps Script V8 runtime. GAS V8 has no module loader.",
@@ -117,7 +120,8 @@ export const noUnsupportedSyntax = defineRule({
     }
 
     if (node.kind === 'JS_IMPORT_META_EXPRESSION') {
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-syntax',
         node,
         'error',
         "'import.meta' is unsupported in Google Apps Script V8 runtime. GAS V8 does not run as native ES modules.",
@@ -126,7 +130,8 @@ export const noUnsupportedSyntax = defineRule({
     }
 
     if (node.kind === 'JS_STATIC_INITIALIZATION_BLOCK_CLASS_MEMBER') {
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-syntax',
         node,
         'error',
         "Class static initialization block ('static { ... }') is unsupported in Google Apps Script V8 runtime. Initialize static state after the class declaration.",
@@ -139,7 +144,8 @@ export const noUnsupportedSyntax = defineRule({
         (modifier) => modifier.kind === 'JS_ACCESSOR_MODIFIER',
       );
       if (hasAccessor) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-unsupported-syntax',
           node,
           'error',
           "Auto-accessor class field ('accessor') is unsupported in Google Apps Script V8 runtime. Use explicit getter/setter methods instead.",
@@ -153,7 +159,8 @@ export const noUnsupportedSyntax = defineRule({
       node.kind === 'JS_FOR_VARIABLE_DECLARATION'
     ) {
       if (node.kindToken === 'using') {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-unsupported-syntax',
           node,
           'error',
           "'using' / 'await using' explicit resource management is unsupported in Google Apps Script V8 runtime. Use try/finally instead.",
@@ -164,7 +171,8 @@ export const noUnsupportedSyntax = defineRule({
 
     if (node.kind === 'JS_REGEX_LITERAL_EXPRESSION') {
       if (getRegexLiteralFlags(node.valueToken).includes('v')) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-unsupported-syntax',
           node,
           'error',
           "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",
@@ -187,7 +195,8 @@ export const noUnsupportedSyntax = defineRule({
       const flagsArg = node.arguments?.args[1];
       const flags = getStringLiteralText(flagsArg);
       if (flags?.includes('v')) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-unsupported-syntax',
           node,
           'error',
           "RegExp 'v' (unicodeSets) flag is unsupported in Google Apps Script V8 runtime. Use the 'u' flag instead.",

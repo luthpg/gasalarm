@@ -3,12 +3,12 @@ import {
   ast,
   defineRule,
   nodeKinds,
-  registerDiagnostic,
 } from '@biomejs/runtime/plugin';
 import {
   ARRAY_ITERATION_METHOD_SET,
   LOOP_SENSITIVE_API_MAP,
 } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import { skipParenthesizedParents, unwrapParenthesized } from '../helpers.js';
 
 const LOOP_STATEMENT_KINDS = nodeKinds(
@@ -93,7 +93,8 @@ export function createNoApiInLoopRule(severity: 'warning' | 'error') {
       if (!spec) return;
       if (!isInsideLoop(node)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-api-in-loop',
         node,
         severity,
         `Avoid calling '${spec.method}()' inside a loop (causes severe GAS quota/latency overhead). ${spec.suggestion}`,

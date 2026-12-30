@@ -1,5 +1,6 @@
-import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
+import { ast, defineRule } from '@biomejs/runtime/plugin';
 import { CONTAINER_BOUND_API_MAP } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   getMemberPropertyName,
   isValueShadowed,
@@ -29,7 +30,8 @@ export const noContainerBoundApi = defineRule({
     if (!spec) return;
     if (isValueShadowed(context.model, obj.name)) return;
 
-    registerDiagnostic(
+    reportBiomeDiagnostic(
+      'no-container-bound-api',
       node,
       'error',
       `'${spec.service}.${spec.method}()' is only available in container-bound GAS projects and returns null or fails in standalone scripts. ${spec.alternative}`,

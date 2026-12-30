@@ -6,7 +6,7 @@ import type {
 } from '@biomejs/runtime/plugin';
 import { NODE_BUILTIN_SET } from '../spec.js';
 
-const TYPE_ONLY_DECLARATION_KINDS = new Set<JsDeclarationKind>([
+const TYPE_ONLY_DECLARATION_KINDS = /* @__PURE__ */ new Set<JsDeclarationKind>([
   'type',
   'interface',
   'importType',

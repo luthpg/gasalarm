@@ -1,5 +1,6 @@
-import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
+import { ast, defineRule } from '@biomejs/runtime/plugin';
 import { UNSUPPORTED_GLOBAL_MAP } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   isDirectTypeofOperand,
   isValueShadowed,
@@ -25,7 +26,8 @@ export const noUnsupportedGlobals = defineRule({
       if (isDirectTypeofOperand(node)) return;
       if (isValueShadowed(context.model, ref)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-globals',
         node,
         'error',
         `Global '${spec.name}' is unavailable in Google Apps Script V8 runtime. ${spec.alternative}`,
@@ -42,7 +44,8 @@ export const noUnsupportedGlobals = defineRule({
       if (!spec) return;
       if (isValueShadowed(context.model, ref)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-globals',
         ref,
         'error',
         `Global '${spec.name}' is unavailable in Google Apps Script V8 runtime. ${spec.alternative}`,
@@ -58,7 +61,8 @@ export const noUnsupportedGlobals = defineRule({
       if (!spec) return;
       if (isValueShadowed(context.model, node)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-globals',
         node,
         'error',
         `Global '${spec.name}' is unavailable in Google Apps Script V8 runtime. ${spec.alternative}`,
@@ -84,7 +88,8 @@ export const noUnsupportedGlobals = defineRule({
       if (!spec) return;
       if (isValueShadowed(context.model, objRef)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-unsupported-globals',
         node,
         'error',
         `Global '${objName}.${spec.name}' is unavailable in Google Apps Script V8 runtime. ${spec.alternative}`,

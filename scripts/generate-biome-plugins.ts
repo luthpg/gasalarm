@@ -14,6 +14,7 @@ import {
   GAS_TRIGGER_NAMES,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
+  PLUGIN_NAME,
   PROTECTION_CHAINABLE_METHODS,
   PROTECTION_COLLIDING_SHARING_METHOD_SET,
   RECOMMENDED_RULE_NAMES,
@@ -35,10 +36,18 @@ const outStrictRulesDir = resolve('dist', 'biome', 'rules', 'strict');
 mkdirSync(outRulesDir, { recursive: true });
 mkdirSync(outStrictRulesDir, { recursive: true });
 
+function withRulePrefix(name: string, content: string): string {
+  const prefix = `[${PLUGIN_NAME}/${name}] `;
+  return content.replaceAll(
+    new RegExp(`message = "(?!\\[${PLUGIN_NAME}/)`, 'g'),
+    `message = "${prefix}`,
+  );
+}
+
 function writeRule(name: string, content: string): void {
   writeFileSync(
     resolve(outRulesDir, `${name}.grit`),
-    `${content.trim()}\n`,
+    `${withRulePrefix(name, content).trim()}\n`,
     'utf8',
   );
 }
@@ -46,7 +55,7 @@ function writeRule(name: string, content: string): void {
 function writeStrictRule(name: string, content: string): void {
   writeFileSync(
     resolve(outStrictRulesDir, `${name}.grit`),
-    `${content.trim()}\n`,
+    `${withRulePrefix(name, content).trim()}\n`,
     'utf8',
   );
 }
@@ -266,25 +275,85 @@ const loopMethodOr = LOOP_SENSITIVE_APIS.map(
   (item) => `\`${item.method}\``,
 ).join(', ');
 const arrayLoopPatterns = ARRAY_ITERATION_METHODS.map(
-  (method) => `    \`$arr.${method}($_)\``,
+  (method) => `    \`$arr.${method}($cb_args)\``,
 ).join(',\n');
 function buildApiInLoopGrit(severity: 'warn' | 'error'): string {
   return `
 language js(typescript);
 
+pattern is_loop_function_boundary($target) {
+  or {
+    JsArrowFunctionExpression(),
+    JsFunctionExpression(),
+    JsFunctionDeclaration(),
+    JsConstructorClassMember(),
+    JsMethodObjectMember(name = $m_name) where { not $target <: within $m_name },
+    JsGetterObjectMember(name = $m_name) where { not $target <: within $m_name },
+    JsSetterObjectMember(name = $m_name) where { not $target <: within $m_name },
+    JsMethodClassMember(name = $m_name) where { not $target <: within $m_name },
+    JsGetterClassMember(name = $m_name) where { not $target <: within $m_name },
+    JsSetterClassMember(name = $m_name) where { not $target <: within $m_name }
+  }
+}
+
+pattern is_array_iter_call_with_cb($cb) {
+  or {
+${arrayLoopPatterns}
+  } where {
+    $cb_args <: some $arg where {
+      or {
+        $cb <: $arg,
+        and {
+          $arg <: JsParenthesizedExpression(),
+          $cb <: within $arg until not JsParenthesizedExpression()
+        }
+      }
+    }
+  }
+}
+
+pattern is_array_iter_callback() {
+  or {
+    JsArrowFunctionExpression(),
+    JsFunctionExpression()
+  } as $cb where {
+    $cb <: within is_array_iter_call_with_cb($cb) until or {
+      is_loop_function_boundary($cb),
+      JsCallExpression(),
+      JsNewExpression(),
+      JsStaticMemberExpression(),
+      JsComputedMemberExpression(),
+      JsConditionalExpression(),
+      JsLogicalExpression(),
+      JsSequenceExpression(),
+      JsObjectExpression(),
+      JsArrayExpression(),
+      JsAssignmentExpression(),
+      JsVariableDeclarator(),
+      JsReturnStatement(),
+      TsAsExpression(),
+      TsSatisfiesExpression(),
+      TsNonNullAssertionExpression(),
+      TsTypeAssertionExpression()
+    }
+  }
+}
+
 \`$obj.$method($args)\` as $node where {
   $method <: or { ${loopMethodOr} },
-  $node <: within or {
-    \`for ($init; $cond; $upd) { $_ }\`,
-    \`for ($left of $right) { $_ }\`,
-    \`for ($left in $right) { $_ }\`,
-    \`while ($cond) { $_ }\`,
-    \`do { $_ } while ($cond)\`,
-${arrayLoopPatterns}
+  or {
+    $node <: within or {
+      JsForStatement(),
+      JsForInStatement(),
+      JsForOfStatement(),
+      JsWhileStatement(),
+      JsDoWhileStatement()
+    } until is_loop_function_boundary($node),
+    $node <: within is_array_iter_callback() until is_loop_function_boundary($node)
   },
   register_diagnostic(
     span = $node,
-    message = "Avoid calling single-cell/single-row GAS APIs inside a loop. Batch reads/writes with getValues()/setValues() outside the loop.",
+    message = "[gasalarm/no-api-in-loop] Avoid calling single-cell/single-row GAS APIs inside a loop. For same-sheet ranges, batch reads/writes with getValues()/setValues() outside the loop (for cross-sheet scans, consider getSheetById() caching or Sheets API batchGet/batchUpdate).",
     severity = "${severity}"
   )
 }

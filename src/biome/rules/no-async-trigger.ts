@@ -1,5 +1,6 @@
-import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
+import { ast, defineRule } from '@biomejs/runtime/plugin';
 import { GAS_TRIGGER_SET } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import { unwrapParenthesized } from '../helpers.js';
 
 export const noAsyncTrigger = defineRule({
@@ -18,7 +19,8 @@ export const noAsyncTrigger = defineRule({
       if (id?.kind !== 'JS_IDENTIFIER_BINDING' || !id.nameToken) return;
       if (!GAS_TRIGGER_SET.has(id.nameToken)) return;
 
-      registerDiagnostic(
+      reportBiomeDiagnostic(
+        'no-async-trigger',
         node,
         'error',
         `GAS entrypoint '${id.nameToken}' must not be async. Google Apps Script invokes triggers and doGet/doPost synchronously and ignores returned Promises.`,
@@ -37,7 +39,8 @@ export const noAsyncTrigger = defineRule({
           init?.kind === 'JS_FUNCTION_EXPRESSION') &&
         init.asyncToken !== undefined
       ) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-async-trigger',
           init,
           'error',
           `GAS entrypoint '${id.nameToken}' must not be async. Google Apps Script invokes triggers and doGet/doPost synchronously and ignores returned Promises.`,

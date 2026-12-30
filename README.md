@@ -13,7 +13,7 @@ Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance an
 | `gasalarm/no-private-fields` | `error` | `error` | `error` | — | Disallows `#private` class fields/methods (unsupported in GAS V8; also owns `static #field` without duplicating `no-static-class-fields`) |
 | `gasalarm/no-static-class-fields` | `error` | `error` | `error` | — | Disallows `static field = ...` declarations (unsupported in GAS V8; `static #field` is handled by `no-private-fields` and `static accessor` by `no-unsupported-syntax` to avoid duplicate diagnostics) |
 | `gasalarm/no-async-trigger` | `error` | `error` | `error` | — | Disallows `async` on GAS trigger/web-app entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit`), which expect synchronous return values. General exported `async` server functions called via `google.script.run` resolve normally to `withSuccessHandler` and are intentionally allowed |
-| `gasalarm/no-api-in-loop` | `warn` | `error` | `warn` | — | Flags `getValue()` / `setValue()` / `appendRow()` etc. inside loops and array iteration callbacks. **ESTree**: supports `{ allow?: string[], additionalCalls?: Array<string \| { name: string; suggestion?: string }> }` |
+| `gasalarm/no-api-in-loop` | `warn` | `error` | `warn` | — | Flags direct calls to 11 GAS `Range`/`Sheet` APIs with 1:1 batch equivalents (`getValue`/`setValue`, `getFormula`/`setFormula`, `getBackground`/`setBackground`, `getFontColor`/`setFontColor`, `getNumberFormat`/`setNumberFormat`, `appendRow`; APIs without 2D batch equivalents such as `clearContent()` / `setColumnWidth()` are intentionally excluded) inside loops and array iteration callbacks. Same-file helper functions are not tracked in v0.3.x (**ESTree**: supports `{ allow?: string[], additionalCalls?: Array<string \| { name: string; suggestion?: string }> }`) |
 | `gasalarm/no-unsupported-syntax` | `error` | `error` | `error` | — | Disallows syntax unsupported in GAS V8: top-level `await` / `for await...of`, dynamic `import()` (excluding Node built-ins handled by `no-node-builtins`), `import.meta`, class `static { ... }` blocks, `accessor` fields, `using` / `await using`, and RegExp `v` flag |
 | `gasalarm/no-top-level-side-effects` | `warn` | `error` | `warn` | — | Flags top-level GAS service calls (`PropertiesService`, `SpreadsheetApp`, `CacheService`, etc.) executed outside functions on every trigger invocation |
 | `gasalarm/no-simple-trigger-restricted-api` | `error` | `error` | `error` | — | Disallows APIs rejected or non-functional under `AuthMode.LIMITED` inside simple triggers (`onOpen`, `onEdit`, `onSelectionChange`), including same-file helper call-graph tracking (`openById`, `UrlFetchApp`, `DriveApp`, `GmailApp`, `MailApp`, `ScriptApp.getOAuthToken`, `Ui.showSidebar`, file sharing methods excluding `Protection.addEditor`, etc.) |
@@ -34,9 +34,9 @@ All 4 presets are available across **Oxlint**, **ESLint**, **Biome JS (2.6+ defa
 
 > **Scope boundary with `@ciderjs/gasnuki` (`google.script.run` RPC boundaries):** `gasalarm/no-illegal-gas-run-args` performs fast, type-free syntactic checks on client-side `google.script.run` call sites (catching `new Date()`, functions/methods, `BigInt`, `Map`, `Set`, `RegExp`, and TypedArrays directly in arguments, even when `@ciderjs/gasnuki` is not installed). Type-aware RPC boundary validation — such as variables typed as `Date` / `Map` / `Set` / `RegExp` / `TypedArray` / `bigint`, circular object graphs, or server-side return values containing `Date` that silently become `null` on the client — is handled by [`@ciderjs/gasnuki`](https://github.com/luthpg/gasnuki).
 
-> **Note (Biome GritQL fallback / Biome 2.0–2.5):** On Biome 2.6+, `@ciderjs/gasalarm/presets/*` uses **JavaScript plugins** (`dist/biome/js/*.js`) with full lexical scope resolution, CST-accurate `type`-only import/export exclusion, `Protection` variable tracking, and same-file helper call-graph tracking — matching Oxlint and ESLint. If you use the GritQL fallback (`@ciderjs/gasalarm/presets/*-grit`, `*-grit`, or Biome 2.0–2.5 `.grit` files), GritQL has syntax-only limitations:
+> **Note (Biome 2.6+ JS default vs. GritQL fallback / Biome 2.0–2.5):** On Biome 2.6+, prefer `plugins` with `@ciderjs/gasalarm/presets/*` (**JavaScript plugins**, `dist/biome/js/*.js`) — they are faster and provide full lexical scope resolution, CST-accurate `type`-only import/export exclusion, `Protection` variable tracking, and same-file helper call-graph tracking matching Oxlint and ESLint. Every Biome diagnostic message is prefixed with `[gasalarm/<rule>]` so the rule ID is always visible even though Biome displays `plugin` as the category. If you use the GritQL fallback (`@ciderjs/gasalarm/presets/*-grit`, `*-grit`, `"extends": ["@ciderjs/gasalarm/configs/*"]`, `"@ciderjs/gasalarm/biome"`, or Biome 2.0–2.5 `.grit` files), GritQL has syntax-only limitations:
 > - `no-unsupported-globals` cannot detect local shadowing (e.g., a function parameter named `fetch`) or aliased bare identifier references (e.g., `const E = TextEncoder`).
-> - `no-node-builtins` excludes inline type-only specifiers via text patterns, so uncommon forms such as comments between `{` and `type` (e.g., `import { /* comment */ type Stats }`) or aliasing a value export literally named `type` (e.g., `import { type as osType } from 'node:os'`) are not distinguished from standard syntax.
+> - `no-node-builtins` excludes inline type-only specifiers via text patterns and matches raw specifier text, so uncommon forms such as comments between `{` and `type` (e.g., `import { /* comment */ type Stats }`), aliasing a value export literally named `type` (e.g., `import { type as osType } from 'node:os'`), or escaped module specifiers (e.g., `require("\146s")`) are not resolved in GritQL mode.
 > - `no-simple-trigger-restricted-api` and `no-simple-trigger-user-identity` only inspect direct calls inside simple triggers (same-file helper call-graph tracking and `Protection` variable binding tracking require Biome JS plugins or Oxlint/ESLint).
 > - `no-illegal-gas-run-args` does not check local shadowing of `google` / `Date` / `Map` / `Set` / `RegExp` / `BigInt` / TypedArrays or static bracket notation (`google.script.run['fn'](...)`) in GritQL mode (use Biome JS plugins or Oxlint/ESLint for full scope and bracket resolution).
 
@@ -109,7 +109,39 @@ Enable presets via `biome-manifest.json` (uses Biome JavaScript plugins by defau
 }
 ```
 
-Swap `recommended` for `strict` or `standalone` depending on your project. You can also enable individual rules (`"@ciderjs/gasalarm/no-unsupported-globals"`, etc.). If you prefer the GritQL implementation (for example, as a fallback from Biome JS plugins while in Developer Preview), use `@ciderjs/gasalarm/presets/{recommended,strict,standalone,client}-grit`, individual `<rule>-grit` entries, or `"extends": ["@ciderjs/gasalarm/configs/{recommended,strict,standalone,client}"]` (`"@ciderjs/gasalarm/biome"` for `recommended`).
+For root-level full-stack layouts (`server/`, `shared/`, `src/` — e.g. standalone web app templates), combine `presets/strict` with `@ciderjs/gasalarm/no-container-bound-api` (no duplicate diagnostics):
+
+```json
+{
+  "plugins": [
+    {
+      "path": "@ciderjs/gasalarm/presets/strict",
+      "includes": ["server/**", "shared/**"]
+    },
+    {
+      "path": "@ciderjs/gasalarm/no-container-bound-api",
+      "includes": ["server/**", "shared/**"]
+    },
+    {
+      "path": "@ciderjs/gasalarm/presets/client",
+      "includes": ["src/**"]
+    }
+  ]
+}
+```
+
+To customize individual rule severities in Biome (for example, keeping `no-api-in-loop` as `warn` while using `strict` for other rules), list individual entries from `biome-manifest.json` (`@ciderjs/gasalarm/no-api-in-loop` vs `@ciderjs/gasalarm/no-api-in-loop-strict`, `@ciderjs/gasalarm/no-top-level-side-effects-strict`, etc.).
+
+**Local suppression in Biome:** Use `// biome-ignore lint/plugin: <reason>` on the line directly above a diagnostic to suppress plugin diagnostics (works for both Biome JS and GritQL plugins without disabling built-in Biome lint rules; Biome 2.6 does not support per-rule plugin suppression names):
+
+```ts
+for (const sheet of ss.getSheets()) {
+  // biome-ignore lint/plugin: intentional cross-sheet A1 marker scan
+  const marker = sheet.getRange(1, 1).getValue();
+}
+```
+
+If you need the GritQL fallback (`biome-manifest.json` `*-grit` entries or `configs/*`), use `@ciderjs/gasalarm/presets/{recommended,strict,standalone,client}-grit`, individual `<rule>-grit` entries, or `"extends": ["@ciderjs/gasalarm/configs/{recommended,strict,standalone,client}"]` (`"@ciderjs/gasalarm/biome"` for `recommended`).
 
 #### Biome 2.0 – 2.5
 
@@ -138,20 +170,32 @@ For full-stack projects on Biome 2.0 – 2.5, place a nested `src/server/biome.j
 
 ```js
 import gasalarm from '@ciderjs/gasalarm/eslint';
+import tseslint from 'typescript-eslint';
 
 export default [
   {
     files: ['src/server/**/*.{ts,js}', 'src/shared/**/*.{ts,js}'],
+    languageOptions: { parser: tseslint.parser },
     plugins: { gasalarm },
     rules: gasalarm.configs.recommended.rules, // or strict / standalone
   },
   {
     files: ['src/client/**/*.{ts,js}'],
+    languageOptions: { parser: tseslint.parser },
     plugins: { gasalarm },
     rules: gasalarm.configs.client.rules,
   },
+  // Optional: when linting .cjs files containing legacy escapes or CommonJS syntax
+  {
+    files: ['src/server/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    plugins: { gasalarm },
+    rules: gasalarm.configs.recommended.rules,
+  },
 ];
 ```
+
+> **TypeScript 7.x note:** `@ciderjs/gasalarm`'s type definitions work with both TypeScript 6 and TypeScript 7 (`tsgo`), and Oxlint / Biome 2.6+ run natively on TS 7 projects. If your project uses `typescript@^7` with ESLint, note that `typescript-eslint` v8 currently requires TypeScript < 7 — prefer Oxlint or Biome 2.6+ on TS 7 projects, or co-install TypeScript 6 when running ESLint.
 
 ### Rule Options & Suggestions (Oxlint / ESLint)
 

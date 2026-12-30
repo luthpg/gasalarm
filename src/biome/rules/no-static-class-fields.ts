@@ -1,4 +1,5 @@
-import { ast, defineRule, registerDiagnostic } from '@biomejs/runtime/plugin';
+import { ast, defineRule } from '@biomejs/runtime/plugin';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 
 export const noStaticClassFields = defineRule({
   query: ast('JS_PROPERTY_CLASS_MEMBER'),
@@ -22,7 +23,8 @@ export const noStaticClassFields = defineRule({
         ? memberName.value
         : 'property';
 
-    registerDiagnostic(
+    reportBiomeDiagnostic(
+      'no-static-class-fields',
       node,
       'error',
       `Static class field '${name}' is unsupported in Google Apps Script V8 runtime. Assign static properties after the class definition (e.g., MyClass.${name} = ...).`,

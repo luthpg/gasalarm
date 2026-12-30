@@ -50,12 +50,7 @@ function isNonReferenceIdentifier(node: AstNode): boolean {
     return true;
   }
 
-  if (
-    parent.type === 'Property' &&
-    parent.key === node &&
-    !parent.computed &&
-    !parent.shorthand
-  ) {
+  if (parent.type === 'Property' && parent.key === node && !parent.computed) {
     return true;
   }
 
