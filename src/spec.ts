@@ -18,6 +18,7 @@ export interface UnsupportedGlobalSpec {
   readonly name: string;
   readonly alternative: string;
   readonly usage: readonly UnsupportedGlobalUsage[];
+  readonly scopeSensitive?: boolean;
 }
 
 export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
@@ -274,6 +275,20 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
       'GAS V8 has no MessageChannel API. Pass values directly or via CacheService / PropertiesService instead.',
     usage: ['constructor'],
   },
+  {
+    name: 'location',
+    alternative:
+      'GAS V8 server runtime has no browser location object. Use ScriptApp.getService().getUrl() for web app URLs.',
+    usage: ['member'],
+    scopeSensitive: true,
+  },
+  {
+    name: 'history',
+    alternative:
+      'GAS V8 server runtime has no browser history API. Manage navigation on the client in HtmlService.',
+    usage: ['member'],
+    scopeSensitive: true,
+  },
 ] as const;
 
 export const UNSUPPORTED_GLOBAL_MAP = /* @__PURE__ */ buildMap(
@@ -402,12 +417,177 @@ export const LOOP_SENSITIVE_APIS: readonly LoopSensitiveApiSpec[] = [
     suggestion:
       'Collect rows in an array and write once with sheet.getRange(...).setValues(rows).',
   },
+  {
+    method: 'getDisplayValue',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getDisplayValues() outside the loop (for cross-sheet scans, consider getSheetById() caching or Sheets API batchGet).',
+  },
+  {
+    method: 'getFormulaR1C1',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFormulasR1C1() outside the loop.',
+  },
+  {
+    method: 'setFormulaR1C1',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFormulasR1C1() outside the loop.',
+  },
+  {
+    method: 'getNote',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getNotes() outside the loop.',
+  },
+  {
+    method: 'setNote',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setNotes() outside the loop.',
+  },
+  {
+    method: 'getDataValidation',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getDataValidations() outside the loop.',
+  },
+  {
+    method: 'setDataValidation',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setDataValidations() outside the loop.',
+  },
+  {
+    method: 'getFontWeight',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontWeights() outside the loop.',
+  },
+  {
+    method: 'setFontWeight',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontWeights() outside the loop.',
+  },
+  {
+    method: 'getFontStyle',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontStyles() outside the loop.',
+  },
+  {
+    method: 'setFontStyle',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontStyles() outside the loop.',
+  },
+  {
+    method: 'getFontSize',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontSizes() outside the loop.',
+  },
+  {
+    method: 'setFontSize',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontSizes() outside the loop.',
+  },
+  {
+    method: 'getFontFamily',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontFamilies() outside the loop.',
+  },
+  {
+    method: 'setFontFamily',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontFamilies() outside the loop.',
+  },
+  {
+    method: 'getFontLine',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontLines() outside the loop.',
+  },
+  {
+    method: 'setFontLine',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontLines() outside the loop.',
+  },
+  {
+    method: 'getRichTextValue',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getRichTextValues() outside the loop.',
+  },
+  {
+    method: 'setRichTextValue',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setRichTextValues() outside the loop.',
+  },
+  {
+    method: 'getTextStyle',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getTextStyles() outside the loop.',
+  },
+  {
+    method: 'setTextStyle',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setTextStyles() outside the loop.',
+  },
+  {
+    method: 'getHorizontalAlignment',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getHorizontalAlignments() outside the loop.',
+  },
+  {
+    method: 'setHorizontalAlignment',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setHorizontalAlignments() outside the loop.',
+  },
+  {
+    method: 'getVerticalAlignment',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getVerticalAlignments() outside the loop.',
+  },
+  {
+    method: 'setVerticalAlignment',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setVerticalAlignments() outside the loop.',
+  },
+  {
+    method: 'getWrapStrategy',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getWrapStrategies() outside the loop.',
+  },
+  {
+    method: 'setWrapStrategy',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setWrapStrategies() outside the loop.',
+  },
+  {
+    method: 'getBackgroundObject',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getBackgroundObjects() outside the loop.',
+  },
+  {
+    method: 'setBackgroundObject',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setBackgroundObjects() outside the loop.',
+  },
+  {
+    method: 'getFontColorObject',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontColorObjects() outside the loop.',
+  },
+  {
+    method: 'setFontColorObject',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontColorObjects() outside the loop.',
+  },
 ] as const;
 
 export const LOOP_SENSITIVE_API_MAP = /* @__PURE__ */ buildMap(
   LOOP_SENSITIVE_APIS,
   (item) => [item.method, item],
 );
+
+export function getCrossSheetLoopSuggestion(method: string): string {
+  if (method === 'setValue') {
+    return "This call iterates across sheets from 'getSheets()', where range.setValues() cannot batch across separate sheets. Consider caching sheet lookup via getSheetById(), using Sheets API batchUpdate, or clearContent() when clearing a cell.";
+  }
+  if (method.startsWith('get')) {
+    return "This call iterates across sheets from 'getSheets()', where range batch getters cannot span separate sheets. Consider caching sheet IDs with getSheetById() or using Sheets API values.batchGet.";
+  }
+  return "This call iterates across sheets from 'getSheets()', where range batch writers cannot span separate sheets. Consider caching sheet IDs with getSheetById() or using Sheets API batchUpdate.";
+}
 
 export const ARRAY_ITERATION_METHODS: readonly string[] = [
   'forEach',
@@ -901,6 +1081,29 @@ export const GAS_RUN_TYPED_ARRAY_FACTORY_METHODS: readonly string[] = [
 export const GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET =
   /* @__PURE__ */ new Set<string>(GAS_RUN_TYPED_ARRAY_FACTORY_METHODS);
 
+export const LOCK_SERVICE_NAME = 'LockService';
+
+export const LOCK_SERVICE_GETTER_METHODS: readonly string[] = [
+  'getScriptLock',
+  'getUserLock',
+  'getDocumentLock',
+] as const;
+
+export const LOCK_SERVICE_GETTER_METHOD_SET = /* @__PURE__ */ new Set<string>(
+  LOCK_SERVICE_GETTER_METHODS,
+);
+
+export const LOCK_ACQUIRE_METHODS: readonly string[] = [
+  'tryLock',
+  'waitLock',
+] as const;
+
+export const LOCK_ACQUIRE_METHOD_SET = /* @__PURE__ */ new Set<string>(
+  LOCK_ACQUIRE_METHODS,
+);
+
+export const LOCK_RELEASE_METHOD = 'releaseLock';
+
 export const RULE_NAMES = [
   'no-unsupported-globals',
   'no-node-builtins',
@@ -914,6 +1117,7 @@ export const RULE_NAMES = [
   'no-simple-trigger-user-identity',
   'no-container-bound-api',
   'no-illegal-gas-run-args',
+  'require-lock-release',
 ] as const;
 
 export type GasalarmRuleName = (typeof RULE_NAMES)[number];
@@ -928,6 +1132,7 @@ export const RECOMMENDED_RULE_NAMES = [
   'no-unsupported-syntax',
   'no-top-level-side-effects',
   'no-simple-trigger-restricted-api',
+  'require-lock-release',
 ] as const satisfies readonly GasalarmRuleName[];
 
 export const BIOME_INFO_RULE_NAMES = [
@@ -938,6 +1143,7 @@ export const PRESET_NAMES = [
   'recommended',
   'strict',
   'standalone',
+  'standalone-strict',
   'client',
 ] as const;
 
@@ -947,6 +1153,7 @@ export const STRICT_ELEVATED_RULE_SEVERITIES = {
   'no-api-in-loop': 'error',
   'no-top-level-side-effects': 'error',
   'no-simple-trigger-user-identity': 'warn',
+  'require-lock-release': 'error',
 } as const satisfies Partial<Record<GasalarmRuleName, 'error' | 'warn'>>;
 
 export const STANDALONE_EXTRA_RULE_NAMES = [

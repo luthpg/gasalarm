@@ -6,39 +6,43 @@ Catches Web/Node.js API hallucinations, GAS V8 syntax errors, and performance an
 
 ## Rules
 
-| Rule | `recommended` | `strict` | `standalone` | `client` | Description |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `gasalarm/no-unsupported-globals` | `error` | `error` | `error` | — | Disallows Web/DOM/Node.js globals unavailable in GAS V8 (`fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `structuredClone`, `AbortController`, `AbortSignal`, `Headers`, `Request`, `Response`, `queueMicrotask`, `process`, `Buffer`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `HTMLElement`, `Worker`, `BroadcastChannel`, `MessageChannel`, etc.; `WebAssembly` and ES2024 methods such as `Object.groupBy` / `Map.groupBy` / `Promise.withResolvers` are available in GAS V8 and intentionally allowed, along with `typeof` guards, type annotations, and `import type`). **ESTree**: supports `{ allow?: string[] }` option and safe replacement suggestions |
-| `gasalarm/no-node-builtins` | `error` | `error` | `error` | — | Disallows importing/re-exporting/requiring `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.; `import type` / `export type` are allowed) |
-| `gasalarm/no-private-fields` | `error` | `error` | `error` | — | Disallows `#private` class fields/methods (unsupported in GAS V8; also owns `static #field` without duplicating `no-static-class-fields`) |
-| `gasalarm/no-static-class-fields` | `error` | `error` | `error` | — | Disallows `static field = ...` declarations (unsupported in GAS V8; `static #field` is handled by `no-private-fields` and `static accessor` by `no-unsupported-syntax` to avoid duplicate diagnostics) |
-| `gasalarm/no-async-trigger` | `error` | `error` | `error` | — | Disallows `async` on GAS trigger/web-app entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit`), which expect synchronous return values. General exported `async` server functions called via `google.script.run` resolve normally to `withSuccessHandler` and are intentionally allowed |
-| `gasalarm/no-api-in-loop` | `warn` | `error` | `warn` | — | Flags direct calls to 11 GAS `Range`/`Sheet` APIs with 1:1 batch equivalents (`getValue`/`setValue`, `getFormula`/`setFormula`, `getBackground`/`setBackground`, `getFontColor`/`setFontColor`, `getNumberFormat`/`setNumberFormat`, `appendRow`; APIs without 2D batch equivalents such as `clearContent()` / `setColumnWidth()` are intentionally excluded) inside all loop statements (`for`, `for...of`, `for...in`, `for await`, `while`, `do...while`, including computed member names) and direct array iteration callbacks. Same-file helper functions are not tracked in v0.3.x (**ESTree**: supports `{ allow?: string[], additionalCalls?: Array<string \| { name: string; suggestion?: string }> }`) |
-| `gasalarm/no-unsupported-syntax` | `error` | `error` | `error` | — | Disallows syntax unsupported in GAS V8: top-level `await` / `for await...of`, dynamic `import()` (excluding Node built-ins handled by `no-node-builtins`), `import.meta`, class `static { ... }` blocks, `accessor` fields, `using` / `await using`, and RegExp `v` flag |
-| `gasalarm/no-top-level-side-effects` | `warn` | `error` | `warn` | — | Flags top-level GAS service calls (`PropertiesService`, `SpreadsheetApp`, `CacheService`, etc.) executed outside functions on every trigger invocation |
-| `gasalarm/no-simple-trigger-restricted-api` | `error` | `error` | `error` | — | Disallows APIs rejected or non-functional under `AuthMode.LIMITED` inside simple triggers (`onOpen`, `onEdit`, `onSelectionChange`), including same-file helper call-graph tracking (`openById`, `UrlFetchApp`, `DriveApp`, `GmailApp`, `MailApp`, `ScriptApp.getOAuthToken`, `Ui.showSidebar`, file sharing methods excluding `Protection.addEditor`, etc.) |
-| `gasalarm/no-simple-trigger-user-identity` | Biome: `info` / ESTree: — | `warn` | Biome: `info` / ESTree: — | — | Flags `Session.getActiveUser()` / `Session.getEffectiveUser()` (with same-file helper tracking) and `<e>.user` inside simple triggers where external collaborators silently get empty strings (`""`). Biome emits `info` in `recommended`/`standalone` (exits `0` even with `--error-on-warnings`) and promotes to `warn` in `strict`; Oxlint/ESLint opt in via `strict` or explicit config |
-| `gasalarm/no-container-bound-api` | — | — | `error` | — | Disallows container-bound GAS APIs (`getActiveSpreadsheet`, `getUi`, `getDocumentProperties`, etc.) for standalone GAS projects |
-| `gasalarm/no-illegal-gas-run-args` | — | — | — | `error` | Disallows passing non-serializable values (`new Date()`, functions/methods, `BigInt` literals/`BigInt()`, `new Map()`, `new Set()`, `RegExp` literals/`RegExp()`, and TypedArrays such as `Uint8Array` / `BigInt64Array` — directly or nested in objects/arrays) to client-side `google.script.run` calls, which throw synchronous `TypeError`/`Error` in GAS HtmlService. Spread conversions such as `[...new Set(xs)]` / `[...new Uint8Array(buf)]` are allowed (except `BigInt64Array` / `BigUint64Array`) |
+| Rule | `recommended` | `strict` | `standalone` | `standalone-strict` | `client` | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `gasalarm/no-unsupported-globals` | `error` | `error` | `error` | `error` | — | Disallows 46 Web/DOM/Node.js globals unavailable in GAS V8 (`fetch`, `setTimeout`, `WebSocket`, `URL`, `TextEncoder`, `crypto`, `structuredClone`, `AbortController`, `AbortSignal`, `Headers`, `Request`, `Response`, `queueMicrotask`, `process`, `Buffer`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `HTMLElement`, `Worker`, `BroadcastChannel`, `MessageChannel`, plus scope-sensitive `location` and `history` in Tier-1 engines; `WebAssembly` and ES2024 methods such as `Object.groupBy` / `Map.groupBy` / `Promise.withResolvers` are available in GAS V8 and intentionally allowed, along with `typeof` guards, type annotations, and `import type`). **ESTree**: supports `{ allow?: string[] }` option and safe replacement suggestions |
+| `gasalarm/no-node-builtins` | `error` | `error` | `error` | `error` | — | Disallows importing/re-exporting/requiring `node:*` or Node.js built-in modules (`fs`, `path`, `crypto`, etc.; `import type` / `export type` are allowed) |
+| `gasalarm/no-private-fields` | `error` | `error` | `error` | `error` | — | Disallows `#private` class fields/methods (unsupported in GAS V8; also owns `static #field` without duplicating `no-static-class-fields`) |
+| `gasalarm/no-static-class-fields` | `error` | `error` | `error` | `error` | — | Disallows `static field = ...` declarations (unsupported in GAS V8; `static #field` is handled by `no-private-fields` and `static accessor` by `no-unsupported-syntax` to avoid duplicate diagnostics) |
+| `gasalarm/no-async-trigger` | `error` | `error` | `error` | `error` | — | Disallows `async` on GAS trigger/web-app entrypoints (`doGet`, `doPost`, `onOpen`, `onEdit`, `onInstall`, `onSelectionChange`, `onFormSubmit`), which expect synchronous return values. General exported `async` server functions called via `google.script.run` resolve normally to `withSuccessHandler` and are intentionally allowed |
+| `gasalarm/no-api-in-loop` | `warn` | `error` | `warn` | `error` | — | Flags calls to 42 GAS `Range`/`Sheet` APIs with 1:1 batch equivalents (`getValue`/`setValue`, `getDisplayValue`, `getFormula`/`setFormula`, `getFormulaR1C1`/`setFormulaR1C1`, `getBackground`/`setBackground`, `getBackgroundObject`/`setBackgroundObject`, `getFontColor`/`setFontColor`, `getFontColorObject`/`setFontColorObject`, `getNumberFormat`/`setNumberFormat`, `getNote`/`setNote`, `getDataValidation`/`setDataValidation`, `getFontWeight`/`setFontWeight`, `getFontStyle`/`setFontStyle`, `getFontSize`/`setFontSize`, `getFontFamily`/`setFontFamily`, `getFontLine`/`setFontLine`, `getRichTextValue`/`setRichTextValue`, `getTextStyle`/`setTextStyle`, `getHorizontalAlignment`/`setHorizontalAlignment`, `getVerticalAlignment`/`setVerticalAlignment`, `getWrapStrategy`/`setWrapStrategy`, `appendRow`; APIs without 2D batch equivalents such as `clearContent()` / `setColumnWidth()` are intentionally excluded) inside all loop statements (`for`, `for...of`, `for...in`, `for await`, `while`, `do...while`, including computed member names) and direct array iteration callbacks. Tier-1 engines (Oxlint / ESLint / Biome JS) also recognize cross-sheet `getSheets()` scans (emitting tailored `getSheetById()` / `batchGet` / `batchUpdate` / `clearContent()` guidance) and track same-file helper functions up to depth 3 (**ESTree**: supports `{ allow?: string[], additionalCalls?: Array<string \| { name: string; suggestion?: string }> }`) |
+| `gasalarm/no-unsupported-syntax` | `error` | `error` | `error` | `error` | — | Disallows syntax unsupported in GAS V8: top-level `await` / `for await...of`, dynamic `import()` (excluding Node built-ins handled by `no-node-builtins`), `import.meta`, class `static { ... }` blocks, `accessor` fields, `using` / `await using`, and RegExp `v` flag |
+| `gasalarm/no-top-level-side-effects` | `warn` | `error` | `warn` | `error` | — | Flags top-level GAS service calls (`PropertiesService`, `SpreadsheetApp`, `CacheService`, etc.) executed outside functions on every trigger invocation |
+| `gasalarm/no-simple-trigger-restricted-api` | `error` | `error` | `error` | `error` | — | Disallows APIs rejected or non-functional under `AuthMode.LIMITED` inside simple triggers (`onOpen`, `onEdit`, `onSelectionChange`), including same-file helper call-graph tracking (`openById`, `UrlFetchApp`, `DriveApp`, `GmailApp`, `MailApp`, `ScriptApp.getOAuthToken`, `Ui.showSidebar`, file sharing methods excluding `Protection.addEditor`, etc.) |
+| `gasalarm/no-simple-trigger-user-identity` | Biome: `info` / ESTree: — | `warn` | Biome: `info` / ESTree: — | `warn` | — | Flags `Session.getActiveUser()` / `Session.getEffectiveUser()` (with same-file helper tracking) and `<e>.user` inside simple triggers where external collaborators silently get empty strings (`""`). Biome emits `info` in `recommended`/`standalone` (exits `0` even with `--error-on-warnings`) and promotes to `warn` in `strict`/`standalone-strict`; Oxlint/ESLint opt in via `strict`/`standaloneStrict` or explicit config |
+| `gasalarm/no-container-bound-api` | — | — | `error` | `error` | — | Disallows container-bound GAS APIs (`getActiveSpreadsheet`, `getUi`, `getDocumentProperties`, etc.) for standalone GAS projects |
+| `gasalarm/no-illegal-gas-run-args` | — | — | — | — | `error` | Disallows passing non-serializable values (`new Date()`, functions/methods, `BigInt` literals/`BigInt()`, `new Map()`, `new Set()`, `RegExp` literals/`RegExp()`, and TypedArrays such as `Uint8Array` / `BigInt64Array` — directly or nested in objects/arrays) to client-side `google.script.run` calls, which throw synchronous `TypeError`/`Error` in GAS HtmlService. Spread conversions such as `[...new Set(xs)]` / `[...new Uint8Array(buf)]` are allowed (except `BigInt64Array` / `BigUint64Array`) |
+| `gasalarm/require-lock-release` | `warn` | `error` | `warn` | `error` | — | Requires `LockService.getScriptLock()` / `getUserLock()` / `getDocumentLock()` locks acquired via `tryLock()` or `waitLock()` to be stored in a variable and released with `releaseLock()` inside an immediately protected `try ... finally` block (allows factory functions returning the lock, `hasLock()` checks, and non-`LockService` custom mutexes) |
 
 ## Presets
 
-All 4 presets are available across **Oxlint**, **ESLint**, **Biome JS (2.6+ default)**, and **Biome GritQL (`*-grit` fallback)**:
+All 5 presets are available across **Oxlint**, **ESLint**, **Biome JS (2.6+ default)**, and **Biome GritQL (`*-grit` fallback)**:
 
 | Preset | Purpose | Oxlint / ESLint | Biome 2.6+ (JS default) | Biome 2.6+ (GritQL fallback) |
 | :--- | :--- | :--- | :--- | :--- |
-| `recommended` | Default GAS server preset (safe for existing projects) | `recommendedRules` / `configs.recommended` | `@ciderjs/gasalarm/presets/recommended` | `@ciderjs/gasalarm/presets/recommended-grit` |
-| `strict` | Promotes `no-api-in-loop` & `no-top-level-side-effects` to `error`, and `no-simple-trigger-user-identity` to `warn` | `strictRules` / `configs.strict` | `@ciderjs/gasalarm/presets/strict` | `@ciderjs/gasalarm/presets/strict-grit` |
-| `standalone` | `recommended` + `no-container-bound-api` (`error`) for standalone scripts | `standaloneRules` / `configs.standalone` | `@ciderjs/gasalarm/presets/standalone` | `@ciderjs/gasalarm/presets/standalone-grit` |
+| `recommended` | Default container-bound GAS server preset (safe for existing projects) | `recommendedRules` / `configs.recommended` | `@ciderjs/gasalarm/presets/recommended` | `@ciderjs/gasalarm/presets/recommended-grit` |
+| `strict` | Strict container-bound preset: promotes `no-api-in-loop`, `no-top-level-side-effects` & `require-lock-release` to `error`, and `no-simple-trigger-user-identity` to `warn` | `strictRules` / `configs.strict` | `@ciderjs/gasalarm/presets/strict` | `@ciderjs/gasalarm/presets/strict-grit` |
+| `standalone` | Default standalone GAS preset (`recommended` + `no-container-bound-api`: `error`) | `standaloneRules` / `configs.standalone` | `@ciderjs/gasalarm/presets/standalone` | `@ciderjs/gasalarm/presets/standalone-grit` |
+| `standalone-strict` | Strict standalone GAS preset (`strict` + `no-container-bound-api`: `error`) | `standaloneStrictRules` / `configs.standaloneStrict` | `@ciderjs/gasalarm/presets/standalone-strict` | `@ciderjs/gasalarm/presets/standalone-strict-grit` |
 | `client` | Browser / HtmlService frontend (`no-illegal-gas-run-args`: `error`) | `clientRules` / `configs.client` | `@ciderjs/gasalarm/presets/client` | `@ciderjs/gasalarm/presets/client-grit` |
 
 > **Scope boundary with `@ciderjs/gasnuki` (`google.script.run` RPC boundaries):** `gasalarm/no-illegal-gas-run-args` performs fast, type-free syntactic checks on client-side `google.script.run` call sites (catching `new Date()`, functions/methods, `BigInt`, `Map`, `Set`, `RegExp`, and TypedArrays directly in arguments, even when `@ciderjs/gasnuki` is not installed). Type-aware RPC boundary validation — such as variables typed as `Date` / `Map` / `Set` / `RegExp` / `TypedArray` / `bigint`, circular object graphs, or server-side return values containing `Date` that silently become `null` on the client — is handled by [`@ciderjs/gasnuki`](https://github.com/luthpg/gasnuki).
 
-> **Note (Biome 2.6+ JS default vs. GritQL fallback / Biome 2.0–2.5):** On Biome 2.6+, prefer `plugins` with `@ciderjs/gasalarm/presets/*` (**JavaScript plugins**, `dist/biome/js/*.js`) — they are faster and provide full lexical scope resolution, CST-accurate `type`-only import/export exclusion, `Protection` variable tracking, and same-file helper call-graph tracking matching Oxlint and ESLint. Every Biome diagnostic message is prefixed with `[gasalarm/<rule>]` so the rule ID is always visible even though Biome displays `plugin` as the category. If you use the GritQL fallback (`@ciderjs/gasalarm/presets/*-grit`, `*-grit`, `"extends": ["@ciderjs/gasalarm/configs/*"]`, `"@ciderjs/gasalarm/biome"`, or Biome 2.0–2.5 `.grit` files), GritQL has syntax-only limitations:
-> - `no-unsupported-globals` cannot detect local shadowing (e.g., a function parameter named `fetch`) or aliased bare identifier references (e.g., `const E = TextEncoder`).
+> **Note (Biome 2.6+ JS default vs. GritQL fallback / Biome 2.0–2.5):** On Biome 2.6+, prefer `plugins` with `@ciderjs/gasalarm/presets/*` (**JavaScript plugins**, `dist/biome/js/*.js`) — they are faster and provide full lexical scope resolution, CST-accurate `type`-only import/export exclusion, `Protection` variable tracking, cross-sheet `getSheets()` scan recognition, same-file helper call-graph tracking, and strict `require-lock-release` statement-order checking matching Oxlint and ESLint. Every Biome diagnostic message is prefixed with `[gasalarm/<rule>]` so the rule ID is always visible even though Biome displays `plugin` as the category. If you use the GritQL fallback (`@ciderjs/gasalarm/presets/*-grit`, `*-grit`, `"extends": ["@ciderjs/gasalarm/configs/*"]`, `"@ciderjs/gasalarm/biome"`, or Biome 2.0–2.5 `.grit` files), GritQL has syntax-only limitations:
+> - `no-unsupported-globals` cannot detect local shadowing (e.g., a function parameter named `fetch`) or aliased bare identifier references (e.g., `const E = TextEncoder`), and intentionally omits scope-sensitive globals (`location`, `history`) to avoid false positives on local variables.
 > - `no-node-builtins` excludes inline type-only specifiers via text patterns and matches raw specifier text, so uncommon forms such as comments between `{` and `type` (e.g., `import { /* comment */ type Stats }`), aliasing a value export literally named `type` (e.g., `import { type as osType } from 'node:os'`), or escaped module specifiers (e.g., `require("\146s")`) are not resolved in GritQL mode.
+> - `no-api-in-loop` only checks direct calls inside loops in GritQL mode (cross-sheet `getSheets()` message specialization and same-file helper indirect call tracking require Biome JS plugins or Oxlint/ESLint).
 > - `no-simple-trigger-restricted-api` and `no-simple-trigger-user-identity` only inspect direct calls inside simple triggers (same-file helper call-graph tracking and `Protection` variable binding tracking require Biome JS plugins or Oxlint/ESLint).
 > - `no-illegal-gas-run-args` does not check local shadowing of `google` / `Date` / `Map` / `Set` / `RegExp` / `BigInt` / TypedArrays or static bracket notation (`google.script.run['fn'](...)`) in GritQL mode (use Biome JS plugins or Oxlint/ESLint for full scope and bracket resolution).
+> - `require-lock-release` in GritQL mode checks for `try ... finally { lock.releaseLock(); }` in the enclosing scope without enforcing strict statement adjacency between lock acquisition and `try` (unprotected statements between `waitLock()` and `try` as well as `LockService` local shadowing require Biome JS plugins or Oxlint/ESLint).
 
 ## Installation
 
@@ -50,7 +54,7 @@ pnpm add -D @ciderjs/gasalarm
 
 ### Full-stack & Shared Modules (`src/server/**`, `src/shared/**`, `src/client/**`)
 
-> **Important for shared utilities (`src/shared/**`):** If your server code imports shared modules (validators, formatters, constants, etc.), include **both `src/server/**` and `src/shared/**`** in the server preset scope (`recommended`, `strict`, or `standalone`). Otherwise, browser-only APIs such as `URL`, `fetch`, or `structuredClone` inside `src/shared/**` will bypass server checks and throw `ReferenceError` at GAS V8 runtime. Keep `src/shared/**` strictly runtime-agnostic (plain ES / JSON utilities without browser or Node.js globals), and apply the `client` preset to `src/client/**`.
+> **Important for shared utilities (`src/shared/**`):** If your server code imports shared modules (validators, formatters, constants, etc.), include **both `src/server/**` and `src/shared/**`** in the server preset scope (`recommended`, `strict`, `standalone`, or `standalone-strict`). Otherwise, browser-only APIs such as `URL`, `fetch`, or `structuredClone` inside `src/shared/**` will bypass server checks and throw `ReferenceError` at GAS V8 runtime. Keep `src/shared/**` strictly runtime-agnostic (plain ES / JSON utilities without browser or Node.js globals), and apply the `client` preset to `src/client/**`.
 
 ### Oxlint (`oxlint.config.ts`)
 
@@ -62,7 +66,7 @@ import { defineConfig } from 'oxlint';
 
 export default defineConfig({
   jsPlugins: ['@ciderjs/gasalarm'],
-  rules: recommendedRules, // or strictRules / standaloneRules
+  rules: recommendedRules, // or strictRules / standaloneRules / standaloneStrictRules
 });
 ```
 
@@ -77,7 +81,7 @@ export default defineConfig({
     {
       files: ['src/server/**/*.{ts,js}', 'src/shared/**/*.{ts,js}'],
       jsPlugins: ['@ciderjs/gasalarm'],
-      rules: recommendedRules, // or strictRules / standaloneRules
+      rules: recommendedRules, // or strictRules / standaloneRules / standaloneStrictRules
     },
     {
       files: ['src/client/**/*.{ts,js}'],
@@ -109,17 +113,13 @@ Enable presets via `biome-manifest.json` (uses Biome JavaScript plugins by defau
 }
 ```
 
-For root-level full-stack layouts (`server/`, `shared/`, `src/` — e.g. standalone web app templates), combine `presets/strict` with `@ciderjs/gasalarm/no-container-bound-api` (no duplicate diagnostics):
+For root-level standalone full-stack layouts (`server/`, `shared/`, `src/` — e.g. standalone web app templates), use `presets/standalone-strict` (which combines `strict` and `no-container-bound-api`):
 
 ```json
 {
   "plugins": [
     {
-      "path": "@ciderjs/gasalarm/presets/strict",
-      "includes": ["server/**", "shared/**"]
-    },
-    {
-      "path": "@ciderjs/gasalarm/no-container-bound-api",
+      "path": "@ciderjs/gasalarm/presets/standalone-strict",
       "includes": ["server/**", "shared/**"]
     },
     {
@@ -130,7 +130,7 @@ For root-level full-stack layouts (`server/`, `shared/`, `src/` — e.g. standal
 }
 ```
 
-To customize individual rule severities in Biome (for example, keeping `no-api-in-loop` as `warn` while using `strict` for other rules), list individual entries from `biome-manifest.json` (`@ciderjs/gasalarm/no-api-in-loop` vs `@ciderjs/gasalarm/no-api-in-loop-strict`, `@ciderjs/gasalarm/no-top-level-side-effects-strict`, etc.).
+To customize individual rule severities in Biome (for example, keeping `no-api-in-loop` as `warn` while using `strict` for other rules), list individual entries from `biome-manifest.json` (`@ciderjs/gasalarm/no-api-in-loop` vs `@ciderjs/gasalarm/no-api-in-loop-strict`, `@ciderjs/gasalarm/no-top-level-side-effects-strict`, `@ciderjs/gasalarm/require-lock-release-strict`, etc.).
 
 **Local suppression in Biome:** Use `// biome-ignore lint/plugin: <reason>` on the line directly above a diagnostic to suppress plugin diagnostics (works for both Biome JS and GritQL plugins without disabling built-in Biome lint rules; Biome 2.6 does not support per-rule plugin suppression names):
 
@@ -141,7 +141,7 @@ for (const sheet of ss.getSheets()) {
 }
 ```
 
-If you need the GritQL fallback (`biome-manifest.json` `*-grit` entries or `configs/*`), use `@ciderjs/gasalarm/presets/{recommended,strict,standalone,client}-grit`, individual `<rule>-grit` entries, or `"extends": ["@ciderjs/gasalarm/configs/{recommended,strict,standalone,client}"]` (`"@ciderjs/gasalarm/biome"` for `recommended`).
+If you need the GritQL fallback (`biome-manifest.json` `*-grit` entries or `configs/*`), use `@ciderjs/gasalarm/presets/{recommended,strict,standalone,standalone-strict,client}-grit`, individual `<rule>-grit` entries, or `"extends": ["@ciderjs/gasalarm/configs/{recommended,strict,standalone,standalone-strict,client}"]` (`"@ciderjs/gasalarm/biome"` for `recommended`).
 
 #### Biome 2.0 – 2.5
 
@@ -159,7 +159,8 @@ Reference the generated `.grit` files directly in `plugins`:
     "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-unsupported-syntax.grit",
     "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-top-level-side-effects.grit",
     "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-simple-trigger-restricted-api.grit",
-    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-simple-trigger-user-identity.grit"
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/no-simple-trigger-user-identity.grit",
+    "./node_modules/@ciderjs/gasalarm/dist/biome/rules/require-lock-release.grit"
   ]
 }
 ```
@@ -177,7 +178,7 @@ export default [
     files: ['src/server/**/*.{ts,js}', 'src/shared/**/*.{ts,js}'],
     languageOptions: { parser: tseslint.parser },
     plugins: { gasalarm },
-    rules: gasalarm.configs.recommended.rules, // or strict / standalone
+    rules: gasalarm.configs.recommended.rules, // or strict / standalone / standaloneStrict
   },
   {
     files: ['src/client/**/*.{ts,js}'],

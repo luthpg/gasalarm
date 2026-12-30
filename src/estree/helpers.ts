@@ -200,7 +200,7 @@ export function collectHelperCallsInFunction(
   return calls;
 }
 
-function isShadowedByNonTopLevel(
+export function isShadowedByNonTopLevel(
   context: RuleContext,
   node: AstNode,
   name: string,
@@ -226,7 +226,7 @@ function isShadowedByNonTopLevel(
   return false;
 }
 
-function resolveScopeVariable(
+export function resolveScopeVariable(
   context: RuleContext,
   node: AstNode,
   name: string,

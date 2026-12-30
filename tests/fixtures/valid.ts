@@ -67,7 +67,14 @@ export function onOpen() {
   SpreadsheetApp.getUi().createMenu('Tools').addItem('Run', 'runJob').addToUi();
   PropertiesService.getScriptProperties().getProperty('MODE');
   CacheService.getDocumentCache().get('CACHE_KEY');
-  LockService.getScriptLock().tryLock(1000);
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(1000)) {
+    try {
+      void lock;
+    } finally {
+      lock.releaseLock();
+    }
+  }
   const sheet = ss.getActiveSheet();
   sheet.protect().addEditor('editor@example.com');
   ScriptApp.getScriptId();
