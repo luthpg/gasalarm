@@ -3134,7 +3134,7 @@ export function shadowedTargetGlobals(
     });
   });
 
-  it('detects all loop forms (for...of/in with const/let/var, single-statement, for await, array callbacks) and ignores nested non-iteration functions across all 4 engines', () => {
+  it('detects all loop forms (for...of/in with const/let/var, single-statement, for await, array callbacks, computed member names) and ignores nested non-iteration functions across all 4 engines', () => {
     const loopFile = join(tempDir, 'loop-forms.ts');
     writeFileSync(
       loopFile,
@@ -3170,6 +3170,30 @@ export function shadowedTargetGlobals(
     r.setFormula(x);
     return acc;
   }, 0);
+  // Computed method/getter/setter names evaluate per iteration and must be reported
+  for (const x of xs) {
+    const computedObj = {
+      [String(r.getValue())]() {},
+      get [String(r.getValue())]() { return x; },
+      set [String(r.getValue())](_v: string) {},
+      method(p = r.getValue()) { return [p, r.getValue()]; },
+      nested() { return { [String(r.getValue())]() {} }; },
+    };
+    class ComputedClass {
+      [String(r.getValue())]() {}
+      get [String(r.getValue())]() { return x; }
+      set [String(r.getValue())](_v: string) {}
+      method(p = r.getValue()) { return [p, r.getValue()]; }
+    }
+    void [computedObj, ComputedClass];
+  }
+  xs.forEach(() => {
+    const cbComputed = {
+      [String(r.getValue())]() {},
+      method() { return r.getValue(); },
+    };
+    void cbComputed;
+  });
   // Outside loop and nested non-iteration functions inside loops must NOT be reported
   r.getValue();
   for (const x of xs) {
@@ -3187,7 +3211,9 @@ export function shadowedTargetGlobals(
 `,
       'utf8',
     );
-    const expectedLoopLines = [6, 8, 10, 12, 15, 18, 21, 23, 26, 27, 28, 30];
+    const expectedLoopLines = [
+      6, 8, 10, 12, 15, 18, 21, 23, 26, 27, 28, 30, 36, 37, 38, 43, 44, 45, 52,
+    ];
     expect(getOxlintLines(oxlintConfigPath, loopFile)).toEqual(
       expectedLoopLines,
     );

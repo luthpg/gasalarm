@@ -281,18 +281,18 @@ function buildApiInLoopGrit(severity: 'warn' | 'error'): string {
   return `
 language js(typescript);
 
-pattern is_loop_function_boundary() {
+pattern is_loop_function_boundary($target) {
   or {
     JsArrowFunctionExpression(),
     JsFunctionExpression(),
     JsFunctionDeclaration(),
-    JsMethodObjectMember(),
-    JsGetterObjectMember(),
-    JsSetterObjectMember(),
-    JsMethodClassMember(),
-    JsGetterClassMember(),
-    JsSetterClassMember(),
-    JsConstructorClassMember()
+    JsConstructorClassMember(),
+    JsMethodObjectMember(name = $m_name) where { not $target <: within $m_name },
+    JsGetterObjectMember(name = $m_name) where { not $target <: within $m_name },
+    JsSetterObjectMember(name = $m_name) where { not $target <: within $m_name },
+    JsMethodClassMember(name = $m_name) where { not $target <: within $m_name },
+    JsGetterClassMember(name = $m_name) where { not $target <: within $m_name },
+    JsSetterClassMember(name = $m_name) where { not $target <: within $m_name }
   }
 }
 
@@ -305,10 +305,10 @@ ${arrayLoopPatterns}
 pattern is_array_iter_callback() {
   or {
     JsArrowFunctionExpression() as $cb where {
-      $cb <: within is_array_iter_call() until is_loop_function_boundary()
+      $cb <: within is_array_iter_call() until is_loop_function_boundary($cb)
     },
     JsFunctionExpression() as $cb where {
-      $cb <: within is_array_iter_call() until is_loop_function_boundary()
+      $cb <: within is_array_iter_call() until is_loop_function_boundary($cb)
     }
   }
 }
@@ -322,8 +322,8 @@ pattern is_array_iter_callback() {
       JsForOfStatement(),
       JsWhileStatement(),
       JsDoWhileStatement()
-    } until is_loop_function_boundary(),
-    $node <: within is_array_iter_callback() until is_loop_function_boundary()
+    } until is_loop_function_boundary($node),
+    $node <: within is_array_iter_callback() until is_loop_function_boundary($node)
   },
   register_diagnostic(
     span = $node,
