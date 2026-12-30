@@ -2,8 +2,8 @@ import {
   ast,
   defineRule,
   type JsCallExpression,
-  registerDiagnostic,
 } from '@biomejs/runtime/plugin';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   type BiomeFunctionNode,
   type BiomeRestrictedViolation,
@@ -72,7 +72,8 @@ export const noSimpleTriggerRestrictedApi = defineRule({
 
     for (const { name: triggerName, fnNode } of triggers) {
       for (const violation of getDirect(triggerName, fnNode)) {
-        registerDiagnostic(
+        reportBiomeDiagnostic(
+          'no-simple-trigger-restricted-api',
           violation.node,
           'error',
           `API '${violation.api}' cannot be used inside simple trigger '${triggerName}' (runs under AuthMode.LIMITED without full authorization). ${violation.reason} Use an installable trigger instead.`,
@@ -84,7 +85,8 @@ export const noSimpleTriggerRestrictedApi = defineRule({
         const visited = new Set<string>([triggerName]);
         const indirect = findFirstViolationInHelper(call.name, visited);
         if (indirect) {
-          registerDiagnostic(
+          reportBiomeDiagnostic(
+            'no-simple-trigger-restricted-api',
             call.callNode,
             'error',
             `Calling '${call.name}()' inside simple trigger '${triggerName}' invokes restricted API '${indirect.api}', which fails under AuthMode.LIMITED. ${indirect.reason} Use an installable trigger instead.`,

@@ -2,7 +2,6 @@ import {
   type AnyJsAstNode,
   ast,
   defineRule,
-  registerDiagnostic,
   type SemanticModel,
 } from '@biomejs/runtime/plugin';
 import {
@@ -14,6 +13,7 @@ import {
   GAS_RUN_ILLEGAL_TYPED_ARRAY_SET,
   GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET,
 } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   getMemberPropertyName,
   isValueShadowed,
@@ -21,6 +21,10 @@ import {
 } from '../helpers.js';
 
 type SpreadMode = 'none' | 'object' | 'iterable';
+
+function reportIllegalArg(node: AnyJsAstNode, message: string): void {
+  reportBiomeDiagnostic('no-illegal-gas-run-args', node, 'error', message);
+}
 
 const ILLEGAL_DATE_MSG =
   "Passing a 'Date' instance to 'google.script.run' throws a synchronous TypeError at runtime in GAS HtmlService. Convert it to an ISO string (e.g. 'date.toISOString()') or epoch timestamp (e.g. 'date.getTime()') before sending.";
@@ -200,7 +204,7 @@ function reportTypedArrayIfIllegal(
   spreadMode: SpreadMode,
 ): void {
   if (spreadMode === 'none' || GAS_RUN_BIGINT_TYPED_ARRAY_SET.has(typeName)) {
-    registerDiagnostic(node, 'error', illegalTypedArrayMsg(typeName));
+    reportIllegalArg(node, illegalTypedArrayMsg(typeName));
   }
 }
 
@@ -222,19 +226,15 @@ function inspectArgumentValue(
       const kind = GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP.get(ctorName);
       if (kind === 'date') {
         if (spreadMode !== 'object') {
-          registerDiagnostic(unwrapped, 'error', ILLEGAL_DATE_MSG);
+          reportIllegalArg(unwrapped, ILLEGAL_DATE_MSG);
         }
       } else if (kind === 'collection') {
         if (spreadMode === 'none') {
-          registerDiagnostic(
-            unwrapped,
-            'error',
-            illegalCollectionMsg(ctorName),
-          );
+          reportIllegalArg(unwrapped, illegalCollectionMsg(ctorName));
         }
       } else if (kind === 'regexp') {
         if (spreadMode !== 'object') {
-          registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+          reportIllegalArg(unwrapped, ILLEGAL_REGEXP_MSG);
         }
       }
       return;
@@ -256,14 +256,14 @@ function inspectArgumentValue(
       spreadMode !== 'object' &&
       resolveUnshadowedGlobalName(callee, BIGINT_SET, model) !== null
     ) {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_BIGINT_MSG);
+      reportIllegalArg(unwrapped, ILLEGAL_BIGINT_MSG);
       return;
     }
     if (
       spreadMode !== 'object' &&
       resolveUnshadowedGlobalName(callee, REGEXP_SET, model) !== null
     ) {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+      reportIllegalArg(unwrapped, ILLEGAL_REGEXP_MSG);
       return;
     }
     if (isMemberExpr(callee)) {
@@ -287,14 +287,14 @@ function inspectArgumentValue(
 
   if (unwrapped.kind === 'JS_BIGINT_LITERAL_EXPRESSION') {
     if (spreadMode !== 'object') {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_BIGINT_MSG);
+      reportIllegalArg(unwrapped, ILLEGAL_BIGINT_MSG);
     }
     return;
   }
 
   if (unwrapped.kind === 'JS_REGEX_LITERAL_EXPRESSION') {
     if (spreadMode !== 'object') {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_REGEXP_MSG);
+      reportIllegalArg(unwrapped, ILLEGAL_REGEXP_MSG);
     }
     return;
   }
@@ -305,7 +305,7 @@ function inspectArgumentValue(
       (unwrapped.operatorToken === '-' || unwrapped.operatorToken === '~') &&
       isDirectBigIntExpression(unwrapped.argument, model)
     ) {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_BIGINT_MSG);
+      reportIllegalArg(unwrapped, ILLEGAL_BIGINT_MSG);
     }
     return;
   }
@@ -315,7 +315,7 @@ function inspectArgumentValue(
     unwrapped.kind === 'JS_ARROW_FUNCTION_EXPRESSION'
   ) {
     if (spreadMode !== 'object') {
-      registerDiagnostic(unwrapped, 'error', ILLEGAL_FUNCTION_MSG);
+      reportIllegalArg(unwrapped, ILLEGAL_FUNCTION_MSG);
     }
     return;
   }
@@ -344,7 +344,7 @@ function inspectArgumentValue(
   if (unwrapped.kind === 'JS_OBJECT_EXPRESSION') {
     for (const member of unwrapped.members) {
       if (member.kind === 'JS_METHOD_OBJECT_MEMBER') {
-        registerDiagnostic(member, 'error', ILLEGAL_FUNCTION_MSG);
+        reportIllegalArg(member, ILLEGAL_FUNCTION_MSG);
         continue;
       }
       if (member.kind === 'JS_PROPERTY_OBJECT_MEMBER') {

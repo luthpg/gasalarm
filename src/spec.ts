@@ -1,3 +1,17 @@
+function buildMap<T, V>(
+  items: readonly T[],
+  toEntry: (item: T) => readonly [string, V],
+): Map<string, V> {
+  return new Map<string, V>(items.map(toEntry));
+}
+
+function buildNames<T>(
+  items: readonly T[],
+  toName: (item: T) => string,
+): readonly string[] {
+  return items.map(toName);
+}
+
 export type UnsupportedGlobalUsage = 'call' | 'constructor' | 'member';
 
 export interface UnsupportedGlobalSpec {
@@ -262,8 +276,9 @@ export const UNSUPPORTED_GLOBALS: readonly UnsupportedGlobalSpec[] = [
   },
 ] as const;
 
-export const UNSUPPORTED_GLOBAL_MAP = new Map<string, UnsupportedGlobalSpec>(
-  UNSUPPORTED_GLOBALS.map((item) => [item.name, item]),
+export const UNSUPPORTED_GLOBAL_MAP = /* @__PURE__ */ buildMap(
+  UNSUPPORTED_GLOBALS,
+  (item) => [item.name, item],
 );
 
 export const NODE_BUILTINS: readonly string[] = [
@@ -310,7 +325,7 @@ export const NODE_BUILTINS: readonly string[] = [
   'zlib',
 ] as const;
 
-export const NODE_BUILTIN_SET = new Set<string>(NODE_BUILTINS);
+export const NODE_BUILTIN_SET = /* @__PURE__ */ new Set<string>(NODE_BUILTINS);
 
 export const GAS_TRIGGER_NAMES: readonly string[] = [
   'doGet',
@@ -322,7 +337,9 @@ export const GAS_TRIGGER_NAMES: readonly string[] = [
   'onFormSubmit',
 ] as const;
 
-export const GAS_TRIGGER_SET = new Set<string>(GAS_TRIGGER_NAMES);
+export const GAS_TRIGGER_SET = /* @__PURE__ */ new Set<string>(
+  GAS_TRIGGER_NAMES,
+);
 
 export interface LoopSensitiveApiSpec {
   readonly method: string;
@@ -332,43 +349,53 @@ export interface LoopSensitiveApiSpec {
 export const LOOP_SENSITIVE_APIS: readonly LoopSensitiveApiSpec[] = [
   {
     method: 'getValue',
-    suggestion: 'Batch reads with range.getValues() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getValues() outside the loop (for cross-sheet scans, consider getSheetById() caching or Sheets API batchGet).',
   },
   {
     method: 'setValue',
-    suggestion: 'Batch writes with range.setValues() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setValues() outside the loop (for cross-sheet updates, consider Sheets API batchUpdate or clearContent() when clearing a cell).',
   },
   {
     method: 'getFormula',
-    suggestion: 'Batch reads with range.getFormulas() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFormulas() outside the loop (for cross-sheet scans, consider Sheets API batchGet).',
   },
   {
     method: 'setFormula',
-    suggestion: 'Batch writes with range.setFormulas() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFormulas() outside the loop (for cross-sheet updates, consider Sheets API batchUpdate).',
   },
   {
     method: 'getBackground',
-    suggestion: 'Batch reads with range.getBackgrounds() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getBackgrounds() outside the loop.',
   },
   {
     method: 'setBackground',
-    suggestion: 'Batch writes with range.setBackgrounds() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setBackgrounds() outside the loop.',
   },
   {
     method: 'getFontColor',
-    suggestion: 'Batch reads with range.getFontColors() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getFontColors() outside the loop.',
   },
   {
     method: 'setFontColor',
-    suggestion: 'Batch writes with range.setFontColors() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setFontColors() outside the loop.',
   },
   {
     method: 'getNumberFormat',
-    suggestion: 'Batch reads with range.getNumberFormats() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch reads with range.getNumberFormats() outside the loop.',
   },
   {
     method: 'setNumberFormat',
-    suggestion: 'Batch writes with range.setNumberFormats() outside the loop.',
+    suggestion:
+      'For same-sheet ranges, batch writes with range.setNumberFormats() outside the loop.',
   },
   {
     method: 'appendRow',
@@ -377,8 +404,9 @@ export const LOOP_SENSITIVE_APIS: readonly LoopSensitiveApiSpec[] = [
   },
 ] as const;
 
-export const LOOP_SENSITIVE_API_MAP = new Map<string, LoopSensitiveApiSpec>(
-  LOOP_SENSITIVE_APIS.map((item) => [item.method, item]),
+export const LOOP_SENSITIVE_API_MAP = /* @__PURE__ */ buildMap(
+  LOOP_SENSITIVE_APIS,
+  (item) => [item.method, item],
 );
 
 export const ARRAY_ITERATION_METHODS: readonly string[] = [
@@ -394,7 +422,7 @@ export const ARRAY_ITERATION_METHODS: readonly string[] = [
   'findIndex',
 ] as const;
 
-export const ARRAY_ITERATION_METHOD_SET = new Set<string>(
+export const ARRAY_ITERATION_METHOD_SET = /* @__PURE__ */ new Set<string>(
   ARRAY_ITERATION_METHODS,
 );
 
@@ -421,7 +449,7 @@ export const TOP_LEVEL_SENSITIVE_SERVICES: readonly string[] = [
   'LanguageApp',
 ] as const;
 
-export const TOP_LEVEL_SENSITIVE_SERVICE_SET = new Set<string>(
+export const TOP_LEVEL_SENSITIVE_SERVICE_SET = /* @__PURE__ */ new Set<string>(
   TOP_LEVEL_SENSITIVE_SERVICES,
 );
 
@@ -431,7 +459,9 @@ export const SIMPLE_TRIGGER_NAMES: readonly string[] = [
   'onSelectionChange',
 ] as const;
 
-export const SIMPLE_TRIGGER_SET = new Set<string>(SIMPLE_TRIGGER_NAMES);
+export const SIMPLE_TRIGGER_SET = /* @__PURE__ */ new Set<string>(
+  SIMPLE_TRIGGER_NAMES,
+);
 
 export const SIMPLE_TRIGGER_RESTRICTED_SERVICES: readonly string[] = [
   'UrlFetchApp',
@@ -461,9 +491,8 @@ export const SIMPLE_TRIGGER_RESTRICTED_SERVICES: readonly string[] = [
   'YouTube',
 ] as const;
 
-export const SIMPLE_TRIGGER_RESTRICTED_SERVICE_SET = new Set<string>(
-  SIMPLE_TRIGGER_RESTRICTED_SERVICES,
-);
+export const SIMPLE_TRIGGER_RESTRICTED_SERVICE_SET =
+  /* @__PURE__ */ new Set<string>(SIMPLE_TRIGGER_RESTRICTED_SERVICES);
 
 export interface SimpleTriggerRestrictedMethodSpec {
   readonly service: string;
@@ -584,14 +613,9 @@ export const SIMPLE_TRIGGER_RESTRICTED_METHODS: readonly SimpleTriggerRestricted
     },
   ] as const;
 
-export const SIMPLE_TRIGGER_RESTRICTED_METHOD_MAP = new Map<
-  string,
-  SimpleTriggerRestrictedMethodSpec
->(
-  SIMPLE_TRIGGER_RESTRICTED_METHODS.map((item) => [
-    `${item.service}.${item.method}`,
-    item,
-  ]),
+export const SIMPLE_TRIGGER_RESTRICTED_METHOD_MAP = /* @__PURE__ */ buildMap(
+  SIMPLE_TRIGGER_RESTRICTED_METHODS,
+  (item) => [`${item.service}.${item.method}`, item],
 );
 
 export const SIMPLE_TRIGGER_RESTRICTED_UI_METHODS: readonly string[] = [
@@ -600,9 +624,8 @@ export const SIMPLE_TRIGGER_RESTRICTED_UI_METHODS: readonly string[] = [
   'showModelessDialog',
 ] as const;
 
-export const SIMPLE_TRIGGER_RESTRICTED_UI_METHOD_SET = new Set<string>(
-  SIMPLE_TRIGGER_RESTRICTED_UI_METHODS,
-);
+export const SIMPLE_TRIGGER_RESTRICTED_UI_METHOD_SET =
+  /* @__PURE__ */ new Set<string>(SIMPLE_TRIGGER_RESTRICTED_UI_METHODS);
 
 export const SIMPLE_TRIGGER_SHARING_METHODS: readonly string[] = [
   'addEditor',
@@ -623,9 +646,8 @@ export const SIMPLE_TRIGGER_SHARING_METHODS: readonly string[] = [
   'resetAnonymousAccess',
 ] as const;
 
-export const SIMPLE_TRIGGER_SHARING_METHOD_SET = new Set<string>(
-  SIMPLE_TRIGGER_SHARING_METHODS,
-);
+export const SIMPLE_TRIGGER_SHARING_METHOD_SET =
+  /* @__PURE__ */ new Set<string>(SIMPLE_TRIGGER_SHARING_METHODS);
 
 export const PROTECTION_COLLIDING_SHARING_METHODS: readonly string[] = [
   'addEditor',
@@ -634,9 +656,8 @@ export const PROTECTION_COLLIDING_SHARING_METHODS: readonly string[] = [
   'removeEditors',
 ] as const;
 
-export const PROTECTION_COLLIDING_SHARING_METHOD_SET = new Set<string>(
-  PROTECTION_COLLIDING_SHARING_METHODS,
-);
+export const PROTECTION_COLLIDING_SHARING_METHOD_SET =
+  /* @__PURE__ */ new Set<string>(PROTECTION_COLLIDING_SHARING_METHODS);
 
 /**
  * Methods on GAS Protection (fluent builders returning Protection) and standard
@@ -667,7 +688,7 @@ export const PROTECTION_CHAINABLE_METHODS: readonly string[] = [
   'sort',
 ] as const;
 
-export const PROTECTION_CHAINABLE_METHOD_SET = new Set<string>(
+export const PROTECTION_CHAINABLE_METHOD_SET = /* @__PURE__ */ new Set<string>(
   PROTECTION_CHAINABLE_METHODS,
 );
 
@@ -676,9 +697,8 @@ export const SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS: readonly string[] = [
   'getEffectiveUser',
 ] as const;
 
-export const SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET = new Set<string>(
-  SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS,
-);
+export const SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET =
+  /* @__PURE__ */ new Set<string>(SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHODS);
 
 export interface ContainerBoundApiSpec {
   readonly service: string;
@@ -773,8 +793,9 @@ export const CONTAINER_BOUND_APIS: readonly ContainerBoundApiSpec[] = [
   },
 ] as const;
 
-export const CONTAINER_BOUND_API_MAP = new Map<string, ContainerBoundApiSpec>(
-  CONTAINER_BOUND_APIS.map((item) => [`${item.service}.${item.method}`, item]),
+export const CONTAINER_BOUND_API_MAP = /* @__PURE__ */ buildMap(
+  CONTAINER_BOUND_APIS,
+  (item) => [`${item.service}.${item.method}`, item],
 );
 
 /**
@@ -787,7 +808,7 @@ export const GAS_RUN_BUILDER_METHODS: readonly string[] = [
   'withUserObject',
 ] as const;
 
-export const GAS_RUN_BUILDER_METHOD_SET = new Set<string>(
+export const GAS_RUN_BUILDER_METHOD_SET = /* @__PURE__ */ new Set<string>(
   GAS_RUN_BUILDER_METHODS,
 );
 
@@ -812,19 +833,22 @@ export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS: readonly GasRunIllegalConstructo
     { name: 'RegExp', kind: 'regexp' },
   ] as const;
 
-export const GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP = new Map<
-  string,
-  GasRunIllegalConstructorKind
->(GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.map((item) => [item.name, item.kind]));
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP = /* @__PURE__ */ buildMap(
+  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS,
+  (item) => [item.name, item.kind],
+);
 
 /**
  * Built-in constructors whose instances throw a synchronous TypeError
  * when passed to `google.script.run` in GAS HtmlService (empirically verified).
  */
 export const GAS_RUN_ILLEGAL_CONSTRUCTORS: readonly string[] =
-  GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS.map((item) => item.name);
+  /* @__PURE__ */ buildNames(
+    GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS,
+    (item) => item.name,
+  );
 
-export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SET = new Set<string>(
+export const GAS_RUN_ILLEGAL_CONSTRUCTOR_SET = /* @__PURE__ */ new Set<string>(
   GAS_RUN_ILLEGAL_CONSTRUCTORS,
 );
 
@@ -848,7 +872,7 @@ export const GAS_RUN_ILLEGAL_TYPED_ARRAYS: readonly string[] = [
   'BigUint64Array',
 ] as const;
 
-export const GAS_RUN_ILLEGAL_TYPED_ARRAY_SET = new Set<string>(
+export const GAS_RUN_ILLEGAL_TYPED_ARRAY_SET = /* @__PURE__ */ new Set<string>(
   GAS_RUN_ILLEGAL_TYPED_ARRAYS,
 );
 
@@ -862,7 +886,7 @@ export const GAS_RUN_BIGINT_TYPED_ARRAYS: readonly string[] = [
   'BigUint64Array',
 ] as const;
 
-export const GAS_RUN_BIGINT_TYPED_ARRAY_SET = new Set<string>(
+export const GAS_RUN_BIGINT_TYPED_ARRAY_SET = /* @__PURE__ */ new Set<string>(
   GAS_RUN_BIGINT_TYPED_ARRAYS,
 );
 
@@ -874,9 +898,8 @@ export const GAS_RUN_TYPED_ARRAY_FACTORY_METHODS: readonly string[] = [
   'of',
 ] as const;
 
-export const GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET = new Set<string>(
-  GAS_RUN_TYPED_ARRAY_FACTORY_METHODS,
-);
+export const GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET =
+  /* @__PURE__ */ new Set<string>(GAS_RUN_TYPED_ARRAY_FACTORY_METHODS);
 
 export const RULE_NAMES = [
   'no-unsupported-globals',

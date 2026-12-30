@@ -3,10 +3,10 @@ import {
   ast,
   defineRule,
   type JsCallExpression,
-  registerDiagnostic,
   type SemanticModel,
 } from '@biomejs/runtime/plugin';
 import { SIMPLE_TRIGGER_UNRELIABLE_SESSION_METHOD_SET } from '../../spec.js';
+import { reportBiomeDiagnostic } from '../diagnostic.js';
 import {
   getLiteralMemberNameText,
   getMemberPropertyName,
@@ -228,7 +228,8 @@ export function createNoSimpleTriggerUserIdentityRule(
 
       for (const { name: triggerName, fnNode } of triggers) {
         for (const hit of getDirect(triggerName, fnNode)) {
-          registerDiagnostic(
+          reportBiomeDiagnostic(
+            'no-simple-trigger-user-identity',
             hit.node,
             severity,
             `'Session.${hit.method}()' inside simple trigger '${triggerName}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.`,
@@ -236,7 +237,8 @@ export function createNoSimpleTriggerUserIdentityRule(
         }
 
         for (const ref of findBiomeEventUserReferences(fnNode, context.model)) {
-          registerDiagnostic(
+          reportBiomeDiagnostic(
+            'no-simple-trigger-user-identity',
             ref.node,
             severity,
             `'${ref.param}.user' inside simple trigger '${triggerName}' silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.`,
@@ -248,7 +250,8 @@ export function createNoSimpleTriggerUserIdentityRule(
           const visited = new Set<string>([triggerName]);
           const indirect = findFirstHitInHelper(call.name, visited);
           if (indirect) {
-            registerDiagnostic(
+            reportBiomeDiagnostic(
+              'no-simple-trigger-user-identity',
               call.callNode,
               severity,
               `Calling '${call.name}()' inside simple trigger '${triggerName}' invokes 'Session.${indirect.method}()', which silently returns an empty email for external collaborators under AuthMode.LIMITED. Switching to an installable trigger alone does not guarantee identifying the acting user ('Session.getEffectiveUser()' returns the trigger creator's executing account); use Session.getTemporaryActiveUserKey() for anonymous correlation (it does not prove account identity), or use an application-verified identity from an explicit user-authorized flow when verified account identity is required.`,
