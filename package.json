@@ -95,22 +95,6 @@
     "url": "https://github.com/luthpg/gasalarm/issues"
   },
   "packageManager": "pnpm@12.30.1",
-  "peerDependencies": {
-    "@biomejs/biome": ">=2.0.0",
-    "eslint": ">=9.0.0",
-    "oxlint": ">=1.44.0"
-  },
-  "peerDependenciesMeta": {
-    "@biomejs/biome": {
-      "optional": true
-    },
-    "eslint": {
-      "optional": true
-    },
-    "oxlint": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@biomejs/runtime": "^2.6.12",

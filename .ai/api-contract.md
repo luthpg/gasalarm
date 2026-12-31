@@ -86,7 +86,7 @@
 | ランタイム / ツール | サポート範囲 | CI 検証対象・備考 |
 | :--- | :--- | :--- |
 | **Node.js** | `>=22.12.0` | CI マトリクス: Node.js 22 / 24 / 26 |
-| **Oxlint** | `>=1.44.0`（`1.99.x` 検証済） | Tier-1 フル機能（スコープ解析・間接追跡・オプション・Suggestion・`oxlint.config.ts`。`jsPlugins` は `1.19.0`、`oxlint.config.ts` は `1.43.0`、`suggestions` は `1.44.0` で導入） |
+| **Oxlint** | `>=1.44.0`（`1.99.x` 検証済） | Tier-1 フル機能（スコープ解析・間接追跡・オプション・Suggestion・`oxlint.config.ts`。`jsPlugins` は `1.19.0`、`oxlint.config.ts` は `1.43.0`、`suggestions` は `1.44.0` で導入。`oxlint.config.ts` の標準読み込みには Node.js `>=22.18.0` または `>=24` が必要、`22.12–22.17` では `oxlint.config.mjs` または `.oxlintrc.json` を使用） |
 | **ESLint** | `>=9` Flat Config（`10.x` 検証済） | Tier-1 フル機能（TS 解析に `typescript-eslint` 使用時は TS 6 系が必要） |
 | **Biome `>=2.6`** | `biome-manifest.json` 既定 JS プラグイン + `*-grit` フォールバック | Tier-1 フル機能（JS プラグインは Biome Developer Preview API 依存、障害時は `*-grit` へ切替可能） |
 | **Biome `2.0 – 2.5`** | `dist/biome/rules/*.grit` 直接参照（Tier-2 GritQL） | 構文ベース検出（GritQL 既知制約あり） |
