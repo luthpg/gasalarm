@@ -242,7 +242,7 @@ rules: {
 | Runtime / Tool | Supported Versions | Tier & Notes |
 | :--- | :--- | :--- |
 | **Node.js** | `>=22.12.0` | Tested in CI on Node.js 22, 24, and 26 |
-| **Oxlint** | `>=1.x` (JS Plugins) | **Tier-1**: Full scope resolution, helper call-graph tracking, rule options (`allow` / `additionalCalls`), and manual suggestions |
+| **Oxlint** | `>=1.44.0` (`1.99.x` tested) | **Tier-1**: Full scope resolution, helper call-graph tracking, rule options (`allow` / `additionalCalls`), manual suggestions, and `oxlint.config.ts` (`jsPlugins` introduced in `1.19.0`, `oxlint.config.ts` in `1.43.0`, `suggestions` in `1.44.0`) |
 | **ESLint** | `>=9` Flat Config (`10.x` tested) | **Tier-1**: Full scope resolution, helper call-graph tracking, rule options, and manual suggestions (with `typescript-eslint` v8, use TypeScript 6) |
 | **Biome `>=2.6`** | `biome-manifest.json` JS plugins (default) & `*-grit` fallback | **Tier-1 (JS default)**: Full scope resolution, `Protection` tracking, cross-sheet `getSheets()` guidance, helper tracking, and strict `require-lock-release` checks. Uses Biome's Developer Preview JS plugin API; if a Biome upgrade introduces an incompatibility, switch to `@ciderjs/gasalarm/presets/*-grit` |
 | **Biome `2.0 – 2.5`** | Direct `.grit` paths (`dist/biome/rules/*.grit`) | **Tier-2 (GritQL)**: Syntax-only checks with documented GritQL limitations above |
