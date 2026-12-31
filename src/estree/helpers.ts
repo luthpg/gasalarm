@@ -140,7 +140,16 @@ export function collectTopLevelFunctions(
       if (!Array.isArray(declarations)) return;
       for (const decl of declarations as AstNode[]) {
         const id = decl.id as AstNode | undefined;
-        const init = decl.init as AstNode | undefined;
+        let init = decl.init as AstNode | undefined;
+        while (
+          init &&
+          (init.type === 'TSAsExpression' ||
+            init.type === 'TSNonNullExpression' ||
+            init.type === 'TSSatisfiesExpression' ||
+            init.type === 'TSTypeAssertion')
+        ) {
+          init = init.expression as AstNode | undefined;
+        }
         if (
           id?.type === 'Identifier' &&
           typeof id.name === 'string' &&

@@ -579,12 +579,22 @@ export const LOOP_SENSITIVE_API_MAP = /* @__PURE__ */ buildMap(
   (item) => [item.method, item],
 );
 
+const CROSS_SHEET_VALUE_READ_METHODS = /* @__PURE__ */ new Set<string>([
+  'getValue',
+  'getDisplayValue',
+  'getFormula',
+  'getFormulaR1C1',
+]);
+
 export function getCrossSheetLoopSuggestion(method: string): string {
   if (method === 'setValue') {
     return "This call iterates across sheets from 'getSheets()', where range.setValues() cannot batch across separate sheets. Consider caching sheet lookup via getSheetById(), using Sheets API batchUpdate, or clearContent() when clearing a cell.";
   }
-  if (method.startsWith('get')) {
+  if (CROSS_SHEET_VALUE_READ_METHODS.has(method)) {
     return "This call iterates across sheets from 'getSheets()', where range batch getters cannot span separate sheets. Consider caching sheet IDs with getSheetById() or using Sheets API values.batchGet.";
+  }
+  if (method.startsWith('get')) {
+    return "This call iterates across sheets from 'getSheets()', where range batch getters cannot span separate sheets. Consider caching sheet IDs with getSheetById() to avoid scanning every sheet.";
   }
   return "This call iterates across sheets from 'getSheets()', where range batch writers cannot span separate sheets. Consider caching sheet IDs with getSheetById() or using Sheets API batchUpdate.";
 }

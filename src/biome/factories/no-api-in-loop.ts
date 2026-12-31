@@ -315,6 +315,29 @@ function getCrossSheetLoopInfo(
   };
 }
 
+function isConstantLiteralExpr(expr: AnyJsAstNode | undefined): boolean {
+  const unwrapped = unwrapBiomeExpr(expr);
+  if (!unwrapped) return false;
+  if (
+    unwrapped.kind === 'JS_NUMBER_LITERAL_EXPRESSION' ||
+    unwrapped.kind === 'JS_STRING_LITERAL_EXPRESSION' ||
+    unwrapped.kind === 'JS_BIGINT_LITERAL_EXPRESSION'
+  ) {
+    return true;
+  }
+  if (
+    unwrapped.kind === 'JS_UNARY_EXPRESSION' &&
+    (unwrapped.operatorToken === '-' || unwrapped.operatorToken === '+')
+  ) {
+    const arg = unwrapBiomeExpr(unwrapped.argument);
+    return (
+      arg?.kind === 'JS_NUMBER_LITERAL_EXPRESSION' ||
+      arg?.kind === 'JS_BIGINT_LITERAL_EXPRESSION'
+    );
+  }
+  return false;
+}
+
 function isDerivedFromCrossSheetLoop(
   expr: AnyJsAstNode | undefined,
   loopInfo: CrossSheetLoopInfo,
@@ -326,7 +349,10 @@ function isDerivedFromCrossSheetLoop(
   if (!unwrapped) return false;
 
   if (unwrapped.kind === 'JS_COMPUTED_MEMBER_EXPRESSION') {
-    if (isGetSheetsCollectionExpr(unwrapped.object, model, depth + 1)) {
+    if (
+      !isConstantLiteralExpr(unwrapped.member) &&
+      isGetSheetsCollectionExpr(unwrapped.object, model, depth + 1)
+    ) {
       return true;
     }
     return isDerivedFromCrossSheetLoop(
@@ -353,8 +379,13 @@ function isDerivedFromCrossSheetLoop(
       callee?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION'
     ) {
       const propName = getMemberPropertyName(callee);
+      const firstArg = unwrapped.arguments?.args?.[0];
       if (
-        (propName === 'at' || propName === 'pop' || propName === 'shift') &&
+        (propName === 'pop' ||
+          propName === 'shift' ||
+          (propName === 'at' &&
+            firstArg !== undefined &&
+            !isConstantLiteralExpr(firstArg))) &&
         isGetSheetsCollectionExpr(callee.object, model, depth + 1)
       ) {
         return true;
@@ -449,12 +480,33 @@ function findHelperLoopSensitiveApi(
   let directSpec: LoopSensitiveApiSpec | null = null;
   const nestedHelperNames: string[] = [];
 
-  walkBiomeFunctionExecutableParts(fnNode, (current) => {
+  const visitHelperNode = (current: AnyJsAstNode): boolean | undefined => {
     if (current !== fnNode && FUNCTION_KINDS.has(current)) {
       return false;
     }
     if (METHOD_OR_ACCESSOR_KINDS.has(current)) {
+      if (
+        'name' in current &&
+        current.name?.kind === 'JS_COMPUTED_MEMBER_NAME'
+      ) {
+        walkBiomeAst(current.name, visitHelperNode);
+      }
       return false;
+    }
+    if (current.kind === 'JS_PROPERTY_CLASS_MEMBER') {
+      let isStatic = false;
+      for (const mod of current.modifiers) {
+        if (mod.kind === 'JS_STATIC_MODIFIER') {
+          isStatic = true;
+          break;
+        }
+      }
+      if (!isStatic) {
+        if (current.name?.kind === 'JS_COMPUTED_MEMBER_NAME') {
+          walkBiomeAst(current.name, visitHelperNode);
+        }
+        return false;
+      }
     }
     // Skip loops inside the helper to avoid double-reporting calls already
     // flagged directly inside the helper's own loop.
@@ -480,7 +532,9 @@ function findHelperLoopSensitiveApi(
       }
     }
     return undefined;
-  });
+  };
+
+  walkBiomeFunctionExecutableParts(fnNode, visitHelperNode);
 
   if (directSpec) {
     return { spec: directSpec, usesParam: hasParams };

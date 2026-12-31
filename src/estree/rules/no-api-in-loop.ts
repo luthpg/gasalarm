@@ -9,7 +9,7 @@ import {
   getMemberPropertyName,
   isShadowedByNonTopLevel,
   resolveScopeVariable,
-  unwrapChainExpression,
+  walkAst,
   walkFunctionExecutableParts,
 } from '../helpers.js';
 import type {
@@ -239,6 +239,20 @@ function getCrossSheetLoopInfo(
   return { isGetSheetsLoop: true, elementVar: null, elementName: null };
 }
 
+function isConstantLiteralExpr(expr: AstNode | undefined): boolean {
+  const unwrapped = unwrapExpr(expr);
+  if (!unwrapped) return false;
+  if (unwrapped.type === 'Literal') return true;
+  if (
+    unwrapped.type === 'UnaryExpression' &&
+    (unwrapped.operator === '-' || unwrapped.operator === '+')
+  ) {
+    const arg = unwrapExpr(unwrapped.argument as AstNode | undefined);
+    return arg?.type === 'Literal';
+  }
+  return false;
+}
+
 function isDerivedFromCrossSheetLoop(
   expr: AstNode | undefined,
   loopInfo: {
@@ -257,6 +271,7 @@ function isDerivedFromCrossSheetLoop(
   if (unwrapped.type === 'MemberExpression') {
     if (
       unwrapped.computed &&
+      !isConstantLiteralExpr(unwrapped.property as AstNode | undefined) &&
       isGetSheetsCollectionExpr(
         unwrapped.object as AstNode | undefined,
         context,
@@ -277,8 +292,15 @@ function isDerivedFromCrossSheetLoop(
     const callee = unwrapExpr(unwrapped.callee as AstNode | undefined);
     if (callee?.type === 'MemberExpression') {
       const propName = getMemberPropertyName(callee);
+      const firstArg = Array.isArray(unwrapped.arguments)
+        ? (unwrapped.arguments[0] as AstNode | undefined)
+        : undefined;
       if (
-        (propName === 'at' || propName === 'pop' || propName === 'shift') &&
+        (propName === 'pop' ||
+          propName === 'shift' ||
+          (propName === 'at' &&
+            firstArg !== undefined &&
+            !isConstantLiteralExpr(firstArg))) &&
         isGetSheetsCollectionExpr(
           callee.object as AstNode | undefined,
           context,
@@ -451,8 +473,18 @@ function findHelperLoopSensitiveApi(
   let directSpec: LoopSensitiveApiSpec | null = null;
   const nestedHelperNames: string[] = [];
 
-  walkFunctionExecutableParts(fnNode, (current) => {
+  const visitHelperNode = (current: AstNode): boolean | undefined => {
     if (current !== fnNode && FUNCTION_NODE_TYPES.has(current.type)) {
+      return false;
+    }
+    if (
+      (current.type === 'PropertyDefinition' ||
+        current.type === 'AccessorProperty') &&
+      !current.static
+    ) {
+      if (current.computed) {
+        walkAst(current.key as AstNode | undefined, visitHelperNode);
+      }
       return false;
     }
     // Skip loops inside the helper itself so we do not double-report calls
@@ -466,9 +498,7 @@ function findHelperLoopSensitiveApi(
         directSpec = directMatch.spec;
         return false;
       }
-      const callee = unwrapChainExpression(
-        current.callee as AstNode | undefined,
-      );
+      const callee = unwrapExpr(current.callee as AstNode | undefined);
       if (
         callee?.type === 'Identifier' &&
         typeof callee.name === 'string' &&
@@ -479,7 +509,9 @@ function findHelperLoopSensitiveApi(
       }
     }
     return undefined;
-  });
+  };
+
+  walkFunctionExecutableParts(fnNode, visitHelperNode);
 
   if (directSpec) {
     return { spec: directSpec, usesParam: hasParams };
@@ -606,9 +638,7 @@ export const noApiInLoop: RuleModule = {
         }
 
         // Same-file top-level helper indirect call tracking
-        const callee = unwrapChainExpression(
-          node.callee as AstNode | undefined,
-        );
+        const callee = unwrapExpr(node.callee as AstNode | undefined);
         if (
           callee?.type !== 'Identifier' ||
           typeof callee.name !== 'string' ||

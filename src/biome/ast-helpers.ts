@@ -10,7 +10,6 @@ import type {
   JsScript,
   SemanticModel,
 } from '@biomejs/runtime/plugin';
-import { unwrapParenthesized } from './helpers.js';
 
 export type BiomeFunctionNode =
   | JsFunctionDeclaration
@@ -108,7 +107,7 @@ function registerTopLevelItem(
     if (!decl) return;
     for (const declarator of decl.declarators) {
       const id = declarator.id;
-      const init = unwrapParenthesized(declarator.initializer?.expression);
+      const init = unwrapBiomeExpr(declarator.initializer?.expression);
       if (
         id?.kind === 'JS_IDENTIFIER_BINDING' &&
         id.nameToken &&

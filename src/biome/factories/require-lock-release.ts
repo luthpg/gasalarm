@@ -143,28 +143,91 @@ function isLockDerivedBinding(
   return false;
 }
 
-function matchesLockBinding(
+interface LockTarget {
+  readonly name: string;
+  readonly binding: Binding | undefined;
+}
+
+function isConstBiomeBinding(binding: Binding | undefined): boolean {
+  if (!binding) return false;
+  const syntax = binding.syntax();
+  if (syntax.parent?.kind !== 'JS_VARIABLE_DECLARATOR') return false;
+  const list = syntax.parent.parent;
+  const decl = list?.parent;
+  return decl?.kind === 'JS_VARIABLE_DECLARATION' && decl.kindToken === 'const';
+}
+
+function resolveCanonicalLockTarget(
+  binding: Binding | undefined,
+  name: string,
+  model: SemanticModel,
+  depth = 0,
+): LockTarget {
+  if (depth >= MAX_ALIAS_DEPTH || !binding || !isConstBiomeBinding(binding)) {
+    return { name, binding };
+  }
+  const syntax = binding.syntax();
+  if (syntax.parent?.kind === 'JS_VARIABLE_DECLARATOR') {
+    const init = unwrapBiomeExpr(syntax.parent.initializer?.expression);
+    if (init?.kind === 'JS_IDENTIFIER_EXPRESSION' && init.name?.valueToken) {
+      const nextBinding = model.binding(init.name);
+      if (isConstBiomeBinding(nextBinding)) {
+        return resolveCanonicalLockTarget(
+          nextBinding,
+          init.name.valueToken,
+          model,
+          depth + 1,
+        );
+      }
+    }
+  }
+  return { name, binding };
+}
+
+function matchesIdentifierBinding(
   expr: AnyJsAstNode | undefined,
-  lockName: string,
-  lockBinding: Binding | undefined,
+  targetName: string,
+  targetBinding: Binding | undefined,
   model: SemanticModel,
 ): boolean {
   const unwrapped = unwrapBiomeExpr(expr);
   if (
     unwrapped?.kind !== 'JS_IDENTIFIER_EXPRESSION' ||
     !unwrapped.name ||
-    unwrapped.name.valueToken !== lockName
+    unwrapped.name.valueToken !== targetName
   ) {
     return false;
   }
-  if (!lockBinding) return true;
-  return isSameBiomeBinding(model.binding(unwrapped.name), lockBinding);
+  if (!targetBinding) return true;
+  return isSameBiomeBinding(model.binding(unwrapped.name), targetBinding);
+}
+
+function matchesLockTarget(
+  expr: AnyJsAstNode | undefined,
+  lockTarget: LockTarget,
+  model: SemanticModel,
+): boolean {
+  const unwrapped = unwrapBiomeExpr(expr);
+  if (
+    unwrapped?.kind !== 'JS_IDENTIFIER_EXPRESSION' ||
+    !unwrapped.name?.valueToken
+  ) {
+    return false;
+  }
+  const candidate = resolveCanonicalLockTarget(
+    model.binding(unwrapped.name),
+    unwrapped.name.valueToken,
+    model,
+  );
+  if (lockTarget.binding && candidate.binding) {
+    return isSameBiomeBinding(candidate.binding, lockTarget.binding);
+  }
+  return candidate.name === lockTarget.name;
 }
 
 function finallyReleasesLock(
   finallyBody: AnyJsAstNode | undefined,
-  lockName: string,
-  lockBinding: Binding | undefined,
+  lockTarget: LockTarget,
   model: SemanticModel,
 ): boolean {
   if (!finallyBody) return false;
@@ -178,7 +241,7 @@ function finallyReleasesLock(
         (callee?.kind === 'JS_STATIC_MEMBER_EXPRESSION' ||
           callee?.kind === 'JS_COMPUTED_MEMBER_EXPRESSION') &&
         getMemberPropertyName(callee) === LOCK_RELEASE_METHOD &&
-        matchesLockBinding(callee.object, lockName, lockBinding, model)
+        matchesLockTarget(callee.object, lockTarget, model)
       ) {
         released = true;
         return false;
@@ -191,17 +254,11 @@ function finallyReleasesLock(
 
 function isTryFinallyReleasingLock(
   stmt: AnyJsAstNode | undefined,
-  lockName: string,
-  lockBinding: Binding | undefined,
+  lockTarget: LockTarget,
   model: SemanticModel,
 ): boolean {
   if (stmt?.kind !== 'JS_TRY_FINALLY_STATEMENT') return false;
-  return finallyReleasesLock(
-    stmt.finallyClause?.body,
-    lockName,
-    lockBinding,
-    model,
-  );
+  return finallyReleasesLock(stmt.finallyClause?.body, lockTarget, model);
 }
 
 function getFirstNonEmptyStatement(
@@ -236,6 +293,7 @@ function statementAlwaysExits(stmt: AnyJsAstNode | undefined): boolean {
 function classifyBooleanCondition(
   test: AnyJsAstNode | undefined,
   matchesTarget: (expr: AnyJsAstNode | undefined) => boolean,
+  allowShortCircuit = false,
 ): 'positive' | 'negated' | null {
   const unwrapped = unwrapBiomeExpr(test);
   if (!unwrapped) return null;
@@ -245,7 +303,7 @@ function classifyBooleanCondition(
   if (
     unwrapped.kind === 'JS_UNARY_EXPRESSION' &&
     unwrapped.operatorToken === '!' &&
-    matchesTarget(unwrapped.argument)
+    matchesTarget(unwrapBiomeExpr(unwrapped.argument))
   ) {
     return 'negated';
   }
@@ -279,6 +337,20 @@ function classifyBooleanCondition(
     return checkBool(left, right) ?? checkBool(right, left);
   }
 
+  if (allowShortCircuit && unwrapped.kind === 'JS_LOGICAL_EXPRESSION') {
+    const rhsKind = classifyBooleanCondition(
+      unwrapped.right,
+      matchesTarget,
+      true,
+    );
+    if (unwrapped.operatorToken === '&&' && rhsKind === 'positive') {
+      return 'positive';
+    }
+    if (unwrapped.operatorToken === '||' && rhsKind === 'negated') {
+      return 'negated';
+    }
+  }
+
   return null;
 }
 
@@ -286,25 +358,24 @@ function isProtectedByIfStatement(
   ifStmt: JsIfStatement,
   nextAfterIf: AnyJsAstNode | undefined,
   condKind: 'positive' | 'negated',
-  lockName: string,
-  lockBinding: Binding | undefined,
+  lockTarget: LockTarget,
   model: SemanticModel,
 ): boolean {
   if (condKind === 'positive') {
     const firstCons = getFirstNonEmptyStatement(ifStmt.consequent);
-    return isTryFinallyReleasingLock(firstCons, lockName, lockBinding, model);
+    return isTryFinallyReleasingLock(firstCons, lockTarget, model);
   }
 
   if (
     statementAlwaysExits(ifStmt.consequent) &&
-    isTryFinallyReleasingLock(nextAfterIf, lockName, lockBinding, model)
+    isTryFinallyReleasingLock(nextAfterIf, lockTarget, model)
   ) {
     return true;
   }
   const alternate = ifStmt.elseClause?.alternate;
   if (alternate) {
     const firstAlt = getFirstNonEmptyStatement(alternate);
-    if (isTryFinallyReleasingLock(firstAlt, lockName, lockBinding, model)) {
+    if (isTryFinallyReleasingLock(firstAlt, lockTarget, model)) {
       return true;
     }
   }
@@ -313,8 +384,7 @@ function isProtectedByIfStatement(
 
 function functionReturnsLock(
   fnNode: AnyJsAstNode | undefined,
-  lockName: string,
-  lockBinding: Binding | undefined,
+  lockTarget: LockTarget,
   model: SemanticModel,
 ): boolean {
   if (!fnNode) return false;
@@ -325,7 +395,7 @@ function functionReturnsLock(
       if (FUNCTION_KINDS.has(current)) return false;
       if (
         current.kind === 'JS_RETURN_STATEMENT' &&
-        matchesLockBinding(current.argument, lockName, lockBinding, model)
+        matchesLockTarget(current.argument, lockTarget, model)
       ) {
         returnsLock = true;
         return false;
@@ -342,7 +412,7 @@ interface LockAcquireInfo {
   readonly acquireMethod: string;
   readonly directGetter: string | null;
   readonly lockName: string | null;
-  readonly lockBinding: Binding | undefined;
+  readonly lockTarget: LockTarget | null;
 }
 
 function inspectLockAcquireCall(
@@ -372,7 +442,7 @@ function inspectLockAcquireCall(
       acquireMethod,
       directGetter,
       lockName: null,
-      lockBinding: undefined,
+      lockTarget: null,
     };
   }
 
@@ -393,7 +463,7 @@ function inspectLockAcquireCall(
     acquireMethod,
     directGetter: null,
     lockName,
-    lockBinding,
+    lockTarget: resolveCanonicalLockTarget(lockBinding, lockName, model),
   };
 }
 
@@ -432,28 +502,16 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
         info: LockAcquireInfo,
         ctx: WalkContext,
       ): boolean => {
-        if (info.directGetter !== null || info.lockName === null) {
+        if (info.directGetter !== null || info.lockTarget === null) {
           return false;
         }
         for (const tryFinally of ctx.enclosingTryFinallies) {
-          if (
-            isTryFinallyReleasingLock(
-              tryFinally,
-              info.lockName,
-              info.lockBinding,
-              model,
-            )
-          ) {
+          if (isTryFinallyReleasingLock(tryFinally, info.lockTarget, model)) {
             return true;
           }
         }
         if (
-          functionReturnsLock(
-            ctx.enclosingFunction,
-            info.lockName,
-            info.lockBinding,
-            model,
-          )
+          functionReturnsLock(ctx.enclosingFunction, info.lockTarget, model)
         ) {
           return true;
         }
@@ -473,7 +531,11 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
             enclosingTryFinallies: [],
           };
           for (const child of node.children()) {
-            visitNode(child, fnCtx);
+            if (child.kind === 'JS_COMPUTED_MEMBER_NAME') {
+              visitNode(child, ctx, skipAcquireNode);
+            } else {
+              visitNode(child, fnCtx);
+            }
           }
           return;
         }
@@ -492,7 +554,7 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
             enclosingTryFinallies: [...ctx.enclosingTryFinallies, node],
           };
           visitNode(node.body, tryCtx);
-          visitNode(node.catchClause, ctx);
+          visitNode(node.catchClause, tryCtx);
           visitNode(node.finallyClause, ctx);
           return;
         }
@@ -545,14 +607,9 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
               if (
                 info &&
                 info.directGetter === null &&
-                info.lockName !== null &&
+                info.lockTarget !== null &&
                 (isProtectedByContext(info, ctx) ||
-                  isTryFinallyReleasingLock(
-                    nextStmt,
-                    info.lockName,
-                    info.lockBinding,
-                    model,
-                  ))
+                  isTryFinallyReleasingLock(nextStmt, info.lockTarget, model))
               ) {
                 visitNode(stmt, ctx, expr);
                 continue;
@@ -560,31 +617,41 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
             }
           }
 
-          // OK-2 / OK-3: `if (!lock.tryLock(10000)) return; try ... finally`
-          //           or `if (lock.tryLock(10000)) { try ... finally }`
+          // OK-2 / OK-3 (tryLock only; waitLock returns void):
+          //   `if (!lock.tryLock(10000)) return; try ... finally`
+          //   `if (lock.tryLock(10000)) { try ... finally }`
+          //   `if (ready && lock.tryLock(10000)) { try ... finally }`
           if (stmt.kind === 'JS_IF_STATEMENT') {
             let matchedCall: JsCallExpression | undefined;
-            const condKind = classifyBooleanCondition(stmt.test, (expr) => {
-              if (expr?.kind !== 'JS_CALL_EXPRESSION') return false;
-              const info = inspectLockAcquireCall(expr, model);
-              if (!info || info.directGetter !== null || !info.lockName) {
-                return false;
-              }
-              matchedCall = expr;
-              return true;
-            });
+            const condKind = classifyBooleanCondition(
+              stmt.test,
+              (expr) => {
+                if (expr?.kind !== 'JS_CALL_EXPRESSION') return false;
+                const info = inspectLockAcquireCall(expr, model);
+                if (
+                  !info ||
+                  info.directGetter !== null ||
+                  info.lockTarget === null ||
+                  info.acquireMethod !== 'tryLock'
+                ) {
+                  return false;
+                }
+                matchedCall = expr;
+                return true;
+              },
+              true,
+            );
             if (condKind && matchedCall) {
               const info = inspectLockAcquireCall(matchedCall, model);
               if (
                 info &&
-                info.lockName !== null &&
+                info.lockTarget !== null &&
                 (isProtectedByContext(info, ctx) ||
                   isProtectedByIfStatement(
                     stmt,
                     nextStmt,
                     condKind,
-                    info.lockName,
-                    info.lockBinding,
+                    info.lockTarget,
                     model,
                   ))
               ) {
@@ -609,26 +676,35 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
                 initExpr?.kind === 'JS_CALL_EXPRESSION'
               ) {
                 const info = inspectLockAcquireCall(initExpr, model);
-                if (info && info.directGetter === null && info.lockName) {
+                if (
+                  info &&
+                  info.directGetter === null &&
+                  info.lockTarget !== null
+                ) {
                   const okName = id.nameToken;
                   const okBinding = model.asBinding(id);
                   let isProtected = isProtectedByContext(info, ctx);
                   if (
                     !isProtected &&
-                    isTryFinallyReleasingLock(
-                      nextStmt,
-                      info.lockName,
-                      info.lockBinding,
-                      model,
-                    )
+                    isTryFinallyReleasingLock(nextStmt, info.lockTarget, model)
                   ) {
                     isProtected = true;
                   }
-                  if (!isProtected && nextStmt?.kind === 'JS_IF_STATEMENT') {
+                  if (
+                    !isProtected &&
+                    info.acquireMethod === 'tryLock' &&
+                    nextStmt?.kind === 'JS_IF_STATEMENT'
+                  ) {
                     const condKind = classifyBooleanCondition(
                       nextStmt.test,
                       (expr) =>
-                        matchesLockBinding(expr, okName, okBinding, model),
+                        matchesIdentifierBinding(
+                          expr,
+                          okName,
+                          okBinding,
+                          model,
+                        ),
+                      false,
                     );
                     if (
                       condKind &&
@@ -636,8 +712,7 @@ export function createRequireLockReleaseRule(severity: 'warning' | 'error') {
                         nextStmt,
                         nextAfterNextStmt,
                         condKind,
-                        info.lockName,
-                        info.lockBinding,
+                        info.lockTarget,
                         model,
                       )
                     ) {

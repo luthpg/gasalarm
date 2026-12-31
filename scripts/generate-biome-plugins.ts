@@ -1013,6 +1013,22 @@ function buildRequireLockReleaseGrit(severity: 'warn' | 'error'): string {
   return `
 language js(typescript);
 
+pattern is_lock_fn_boundary() {
+  or {
+    JsArrowFunctionExpression(),
+    JsFunctionExpression(),
+    JsFunctionDeclaration(),
+    JsFunctionExportDefaultDeclaration(),
+    JsMethodObjectMember(),
+    JsGetterObjectMember(),
+    JsSetterObjectMember(),
+    JsMethodClassMember(),
+    JsGetterClassMember(),
+    JsSetterClassMember(),
+    JsConstructorClassMember()
+  }
+}
+
 pattern is_lock_service_getter() {
   or {
     \`${LOCK_SERVICE_NAME}.$getter($g_args)\`,
@@ -1022,7 +1038,7 @@ pattern is_lock_service_getter() {
   }
 }
 
-pattern is_lock_binding($lock_id) {
+pattern is_lock_binding_in($lock_id, $scope) {
   or {
     JsVariableDeclarator(
       id = $id,
@@ -1032,16 +1048,20 @@ pattern is_lock_binding($lock_id) {
       $lhs <: $lock_id,
       $rhs <: is_lock_service_getter()
     }
+  } as $bind where {
+    $bind <: within $scope until is_lock_fn_boundary()
   }
 }
 
-pattern releases_lock_in_finally($lock_id) {
-  JsTryFinallyStatement(finally_clause = $fc) where {
+pattern releases_lock_in_finally($lock_id, $scope) {
+  JsTryFinallyStatement(finally_clause = $fc) as $tf where {
+    $tf <: within $scope until is_lock_fn_boundary(),
     $fc <: contains or {
       \`$rel.${LOCK_RELEASE_METHOD}()\`,
       \`$rel?.${LOCK_RELEASE_METHOD}()\`
-    } where {
-      $rel <: $lock_id
+    } as $rel_call where {
+      $rel <: $lock_id,
+      $rel_call <: within $fc until is_lock_fn_boundary()
     }
   }
 }
@@ -1065,15 +1085,18 @@ or {
     or {
       and {
         $node <: within JsFunctionBody() as $scope until JsFunctionBody(),
-        $scope <: contains is_lock_binding($lock),
-        not $scope <: contains \`return $ret\` where { $ret <: $lock },
-        not $scope <: contains releases_lock_in_finally($lock)
+        $scope <: contains is_lock_binding_in($lock, $scope),
+        not $scope <: contains \`return $ret\` as $ret_stmt where {
+          $ret <: $lock,
+          $ret_stmt <: within $scope until is_lock_fn_boundary()
+        },
+        not $scope <: contains releases_lock_in_finally($lock, $scope)
       },
       and {
         not $node <: within JsFunctionBody(),
         $node <: within or { JsModule(), JsScript() } as $scope,
-        $scope <: contains is_lock_binding($lock),
-        not $scope <: contains releases_lock_in_finally($lock)
+        $scope <: contains is_lock_binding_in($lock, $scope),
+        not $scope <: contains releases_lock_in_finally($lock, $scope)
       }
     },
     register_diagnostic(

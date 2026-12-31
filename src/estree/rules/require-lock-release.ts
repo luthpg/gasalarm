@@ -171,24 +171,89 @@ function isLockDerivedIdentifier(
   return { derived: foundAssignment, scopeVar };
 }
 
-function matchesLockVar(
+interface LockTarget {
+  readonly name: string;
+  readonly scopeVar: ScopeVariable | null;
+}
+
+function isConstDeclarator(
+  defNode: AstNode | undefined,
+  defParent: AstNode | undefined,
+): boolean {
+  const declStmt =
+    defParent?.type === 'VariableDeclaration' ? defParent : defNode?.parent;
+  return declStmt?.type === 'VariableDeclaration' && declStmt.kind === 'const';
+}
+
+function isConstScopeVariable(scopeVar: ScopeVariable | null): boolean {
+  if (!scopeVar?.defs || scopeVar.defs.length === 0) return false;
+  return scopeVar.defs.every(
+    (def) =>
+      def.node?.type === 'VariableDeclarator' &&
+      isConstDeclarator(def.node, def.parent),
+  );
+}
+
+function resolveCanonicalLockTarget(
+  ident: AstNode,
+  context: RuleContext,
+  depth = 0,
+): LockTarget {
+  const name = typeof ident.name === 'string' ? ident.name : '';
+  const scopeVar = name ? resolveScopeVariable(context, ident, name) : null;
+  if (
+    depth >= MAX_ALIAS_DEPTH ||
+    !scopeVar ||
+    !isConstScopeVariable(scopeVar)
+  ) {
+    return { name, scopeVar };
+  }
+  const def = scopeVar.defs?.[0];
+  if (def?.node?.type === 'VariableDeclarator') {
+    const init = unwrapExpr(def.node.init as AstNode | undefined);
+    if (init?.type === 'Identifier' && typeof init.name === 'string') {
+      const nextVar = resolveScopeVariable(context, init, init.name);
+      if (isConstScopeVariable(nextVar)) {
+        return resolveCanonicalLockTarget(init, context, depth + 1);
+      }
+    }
+  }
+  return { name, scopeVar };
+}
+
+function matchesIdentifierVar(
   ident: AstNode | undefined,
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  targetName: string,
+  targetVar: ScopeVariable | null,
   context: RuleContext,
 ): boolean {
   const unwrapped = unwrapExpr(ident);
-  if (unwrapped?.type !== 'Identifier' || unwrapped.name !== lockName) {
+  if (unwrapped?.type !== 'Identifier' || unwrapped.name !== targetName) {
     return false;
   }
-  if (!lockVar) return true;
-  return resolveScopeVariable(context, unwrapped, lockName) === lockVar;
+  if (!targetVar) return true;
+  return resolveScopeVariable(context, unwrapped, targetName) === targetVar;
+}
+
+function matchesLockTarget(
+  ident: AstNode | undefined,
+  lockTarget: LockTarget,
+  context: RuleContext,
+): boolean {
+  const unwrapped = unwrapExpr(ident);
+  if (unwrapped?.type !== 'Identifier' || typeof unwrapped.name !== 'string') {
+    return false;
+  }
+  const candidate = resolveCanonicalLockTarget(unwrapped, context);
+  if (lockTarget.scopeVar && candidate.scopeVar) {
+    return candidate.scopeVar === lockTarget.scopeVar;
+  }
+  return candidate.name === lockTarget.name;
 }
 
 function finallyReleasesLock(
   finalizer: AstNode | undefined,
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  lockTarget: LockTarget,
   context: RuleContext,
 ): boolean {
   if (!finalizer) return false;
@@ -203,10 +268,9 @@ function finallyReleasesLock(
       if (
         callee?.type === 'MemberExpression' &&
         getMemberPropertyName(callee) === LOCK_RELEASE_METHOD &&
-        matchesLockVar(
+        matchesLockTarget(
           callee.object as AstNode | undefined,
-          lockName,
-          lockVar,
+          lockTarget,
           context,
         )
       ) {
@@ -221,13 +285,12 @@ function finallyReleasesLock(
 
 function isTryFinallyReleasingLock(
   stmt: AstNode | undefined,
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  lockTarget: LockTarget,
   context: RuleContext,
 ): boolean {
   if (stmt?.type !== 'TryStatement') return false;
   const finalizer = stmt.finalizer as AstNode | undefined;
-  return finallyReleasesLock(finalizer, lockName, lockVar, context);
+  return finallyReleasesLock(finalizer, lockTarget, context);
 }
 
 function getStatementListAndIndex(
@@ -290,6 +353,7 @@ function statementAlwaysExits(stmt: AstNode | undefined): boolean {
 function classifyBooleanCondition(
   test: AstNode | undefined,
   matchesTarget: (expr: AstNode | undefined) => boolean,
+  allowShortCircuit = false,
 ): 'positive' | 'negated' | null {
   const unwrapped = unwrapExpr(test);
   if (!unwrapped) return null;
@@ -299,7 +363,7 @@ function classifyBooleanCondition(
   if (
     unwrapped.type === 'UnaryExpression' &&
     unwrapped.operator === '!' &&
-    matchesTarget(unwrapped.argument as AstNode | undefined)
+    matchesTarget(unwrapExpr(unwrapped.argument as AstNode | undefined))
   ) {
     return 'negated';
   }
@@ -331,14 +395,27 @@ function classifyBooleanCondition(
     return checkBool(left, right) ?? checkBool(right, left);
   }
 
+  if (allowShortCircuit && unwrapped.type === 'LogicalExpression') {
+    const rhsKind = classifyBooleanCondition(
+      unwrapped.right as AstNode | undefined,
+      matchesTarget,
+      true,
+    );
+    if (unwrapped.operator === '&&' && rhsKind === 'positive') {
+      return 'positive';
+    }
+    if (unwrapped.operator === '||' && rhsKind === 'negated') {
+      return 'negated';
+    }
+  }
+
   return null;
 }
 
 function isProtectedByIfStatement(
   ifStmt: AstNode,
   condKind: 'positive' | 'negated',
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  lockTarget: LockTarget,
   context: RuleContext,
 ): boolean {
   const consequent = ifStmt.consequent as AstNode | undefined;
@@ -346,7 +423,7 @@ function isProtectedByIfStatement(
 
   if (condKind === 'positive') {
     const firstCons = getFirstNonEmptyStatement(consequent);
-    return isTryFinallyReleasingLock(firstCons, lockName, lockVar, context);
+    return isTryFinallyReleasingLock(firstCons, lockTarget, context);
   }
 
   // Negated condition: `if (!lock.tryLock(...)) { return; } try { ... } finally { lock.releaseLock(); }`
@@ -354,17 +431,14 @@ function isProtectedByIfStatement(
     const loc = getStatementListAndIndex(ifStmt);
     if (loc) {
       const next = getNextNonEmptyStatement(loc.list, loc.index);
-      if (
-        next &&
-        isTryFinallyReleasingLock(next.stmt, lockName, lockVar, context)
-      ) {
+      if (next && isTryFinallyReleasingLock(next.stmt, lockTarget, context)) {
         return true;
       }
     }
   }
   if (alternate) {
     const firstAlt = getFirstNonEmptyStatement(alternate);
-    if (isTryFinallyReleasingLock(firstAlt, lockName, lockVar, context)) {
+    if (isTryFinallyReleasingLock(firstAlt, lockTarget, context)) {
       return true;
     }
   }
@@ -373,8 +447,7 @@ function isProtectedByIfStatement(
 
 function isProtectedInsideTryBlock(
   acquireNode: AstNode,
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  lockTarget: LockTarget,
   context: RuleContext,
 ): boolean {
   let prev: AstNode = acquireNode;
@@ -385,8 +458,8 @@ function isProtectedInsideTryBlock(
     }
     if (
       current.type === 'TryStatement' &&
-      current.block === prev &&
-      isTryFinallyReleasingLock(current, lockName, lockVar, context)
+      (current.block === prev || current.handler === prev) &&
+      isTryFinallyReleasingLock(current, lockTarget, context)
     ) {
       return true;
     }
@@ -398,8 +471,7 @@ function isProtectedInsideTryBlock(
 
 function enclosingFunctionReturnsLock(
   acquireNode: AstNode,
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  lockTarget: LockTarget,
   context: RuleContext,
 ): boolean {
   const container = getEnclosingFunctionOrProgram(acquireNode);
@@ -413,10 +485,9 @@ function enclosingFunctionReturnsLock(
     }
     if (
       current.type === 'ReturnStatement' &&
-      matchesLockVar(
+      matchesLockTarget(
         current.argument as AstNode | undefined,
-        lockName,
-        lockVar,
+        lockTarget,
         context,
       )
     ) {
@@ -430,17 +501,17 @@ function enclosingFunctionReturnsLock(
 
 function isLockAcquireProtected(
   acquireNode: AstNode,
-  lockName: string,
-  lockVar: ScopeVariable | null,
+  acquireMethod: string,
+  lockTarget: LockTarget,
   context: RuleContext,
 ): boolean {
-  // OK-4: acquired inside `try { ... } finally { lock.releaseLock(); }`
-  if (isProtectedInsideTryBlock(acquireNode, lockName, lockVar, context)) {
+  // OK-4: acquired inside `try { ... } catch { ... } finally { lock.releaseLock(); }`
+  if (isProtectedInsideTryBlock(acquireNode, lockTarget, context)) {
     return true;
   }
 
   // OK-5: factory/helper function returning the acquired lock to its caller
-  if (enclosingFunctionReturnsLock(acquireNode, lockName, lockVar, context)) {
+  if (enclosingFunctionReturnsLock(acquireNode, lockTarget, context)) {
     return true;
   }
 
@@ -464,34 +535,51 @@ function isLockAcquireProtected(
     if (!loc) return false;
     const next = getNextNonEmptyStatement(loc.list, loc.index);
     return (
-      next !== null &&
-      isTryFinallyReleasingLock(next.stmt, lockName, lockVar, context)
+      next !== null && isTryFinallyReleasingLock(next.stmt, lockTarget, context)
     );
   }
 
-  // OK-2 / OK-3: `if (!lock.tryLock(10000)) return; try ... finally`
-  //           or `if (lock.tryLock(10000)) { try ... finally }`
-  let testAncestor: AstNode | null | undefined = parent;
-  while (
-    testAncestor &&
-    (testAncestor.type === 'UnaryExpression' ||
-      testAncestor.type === 'BinaryExpression')
-  ) {
-    testAncestor = testAncestor.parent;
-  }
-  if (testAncestor?.type === 'IfStatement') {
-    const condKind = classifyBooleanCondition(
-      testAncestor.test as AstNode | undefined,
-      (expr) => unwrapExpr(expr) === acquireNode,
-    );
-    if (condKind) {
-      return isProtectedByIfStatement(
-        testAncestor,
-        condKind,
-        lockName,
-        lockVar,
-        context,
+  // OK-2 / OK-3 (tryLock only; waitLock returns void):
+  //   `if (!lock.tryLock(10000)) return; try ... finally`
+  //   `if (lock.tryLock(10000)) { try ... finally }`
+  //   `if (ready && lock.tryLock(10000)) { try ... finally }`
+  if (acquireMethod === 'tryLock') {
+    let testChild: AstNode = exprTop;
+    let testAncestor: AstNode | null | undefined = parent;
+    while (testAncestor) {
+      if (
+        testAncestor.type === 'UnaryExpression' ||
+        testAncestor.type === 'BinaryExpression'
+      ) {
+        testChild = testAncestor;
+        testAncestor = testAncestor.parent;
+        continue;
+      }
+      if (
+        testAncestor.type === 'LogicalExpression' &&
+        (testAncestor.operator === '&&' || testAncestor.operator === '||') &&
+        testAncestor.right === testChild
+      ) {
+        testChild = testAncestor;
+        testAncestor = testAncestor.parent;
+        continue;
+      }
+      break;
+    }
+    if (testAncestor?.type === 'IfStatement') {
+      const condKind = classifyBooleanCondition(
+        testAncestor.test as AstNode | undefined,
+        (expr) => unwrapExpr(expr) === acquireNode,
+        true,
       );
+      if (condKind) {
+        return isProtectedByIfStatement(
+          testAncestor,
+          condKind,
+          lockTarget,
+          context,
+        );
+      }
     }
   }
 
@@ -502,7 +590,9 @@ function isLockAcquireProtected(
     if (
       id?.type === 'Identifier' &&
       typeof id.name === 'string' &&
-      declStmt?.type === 'VariableDeclaration'
+      declStmt?.type === 'VariableDeclaration' &&
+      Array.isArray(declStmt.declarations) &&
+      declStmt.declarations.length === 1
     ) {
       const okName = id.name;
       const okVar = resolveScopeVariable(context, id, okName);
@@ -511,20 +601,20 @@ function isLockAcquireProtected(
       const next = getNextNonEmptyStatement(loc.list, loc.index);
       if (!next) return false;
 
-      if (isTryFinallyReleasingLock(next.stmt, lockName, lockVar, context)) {
+      if (isTryFinallyReleasingLock(next.stmt, lockTarget, context)) {
         return true;
       }
-      if (next.stmt.type === 'IfStatement') {
+      if (acquireMethod === 'tryLock' && next.stmt.type === 'IfStatement') {
         const condKind = classifyBooleanCondition(
           next.stmt.test as AstNode | undefined,
-          (expr) => matchesLockVar(expr, okName, okVar, context),
+          (expr) => matchesIdentifierVar(expr, okName, okVar, context),
+          false,
         );
         if (condKind) {
           return isProtectedByIfStatement(
             next.stmt,
             condKind,
-            lockName,
-            lockVar,
+            lockTarget,
             context,
           );
         }
@@ -589,13 +679,11 @@ export const requireLockRelease: RuleModule = {
         ) {
           return;
         }
-        const { derived, scopeVar } = isLockDerivedIdentifier(
-          receiver,
-          context,
-        );
+        const { derived } = isLockDerivedIdentifier(receiver, context);
         if (!derived) return;
 
-        if (isLockAcquireProtected(node, receiver.name, scopeVar, context)) {
+        const lockTarget = resolveCanonicalLockTarget(receiver, context);
+        if (isLockAcquireProtected(node, acquireMethod, lockTarget, context)) {
           return;
         }
 

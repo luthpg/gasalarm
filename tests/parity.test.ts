@@ -3835,4 +3835,318 @@ export function okShadowedLockService(LockService: {
       expectedTier1,
     );
   });
+
+  it('handles PR #20 review regressions across no-api-in-loop and require-lock-release', () => {
+    // 1. no-api-in-loop Tier-1 regressions (#4, #5, #12, #13, #15, #20)
+    const loopRegFile = join(tempDir, 'pr20-no-api-in-loop.ts');
+    writeFileSync(
+      loopRegFile,
+      `const readTyped = ((r: any) => r.getValue()) satisfies (r: any) => unknown;
+function helperComputedMethod(r: any) {
+  return { [r.getValue()]() {} };
+}
+function helperInstanceField(r: any) {
+  return class {
+    value = r.getValue();
+  };
+}
+function helperComputedFieldKey(r: any) {
+  return class {
+    [r.getValue()] = 1;
+  };
+}
+export function loopChecks(ss: any, range: any, rows: number[]) {
+  for (const sheet of ss.getSheets()) {
+    sheet.getRange(1, 1).getValue();
+    sheet.getRange(1, 1).getDisplayValue();
+    sheet.getRange(1, 1).getNote();
+    sheet.getRange(1, 1).getBackground();
+  }
+  const sheets = ss.getSheets();
+  for (const r of rows) {
+    sheets[0].getRange(r, 1).getValue();
+    sheets.at(0).getRange(r, 1).getValue();
+    sheets[r].getRange(1, 1).getValue();
+    sheets.at(r).getRange(1, 1).getValue();
+    (readTyped as typeof readTyped)(range);
+    helperComputedMethod(range);
+    helperInstanceField(range);
+    helperComputedFieldKey(range);
+  }
+}
+`,
+      'utf8',
+    );
+    // Expected lines:
+    // L17, L18, L19, L20 (cross-sheet direct)
+    // L24, L25 (constant index -> same-sheet)
+    // L26, L27 (dynamic index -> cross-sheet)
+    // L28 (TS-wrapped helper decl + TS-wrapped call)
+    // L29 (helper with computed method name)
+    // L30 NOT reported (non-static class field initializer)
+    // L31 (helper with computed class field key)
+    const expectedLoopReg = [17, 18, 19, 20, 24, 25, 26, 27, 28, 29, 31];
+    expect(getOxlintLines(oxlintConfigPath, loopRegFile)).toEqual(
+      expectedLoopReg,
+    );
+    expect(getEslintLines(eslintConfigPath, loopRegFile)).toEqual(
+      expectedLoopReg,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, loopRegFile)).toEqual(
+      expectedLoopReg,
+    );
+
+    // Check cross-sheet vs same-sheet and values.batchGet message accuracy (#12, #20)
+    const loopBiomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        loopRegFile,
+      ],
+      ROOT,
+    );
+    const loopParsed = JSON.parse(
+      loopBiomeRes.stdout.slice(loopBiomeRes.stdout.indexOf('{')),
+    ) as {
+      diagnostics: Array<{
+        message: string;
+        location?: { range?: { start?: { line?: number } } };
+      }>;
+    };
+    const loopMsgByLine = new Map<number, string>();
+    for (const d of loopParsed.diagnostics) {
+      loopMsgByLine.set(d.location?.range?.start?.line ?? 0, d.message);
+    }
+    expect(loopMsgByLine.get(17)).toContain('values.batchGet');
+    expect(loopMsgByLine.get(18)).toContain('values.batchGet');
+    expect(loopMsgByLine.get(19)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(loopMsgByLine.get(19)).not.toContain('values.batchGet');
+    expect(loopMsgByLine.get(20)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(loopMsgByLine.get(20)).not.toContain('values.batchGet');
+    expect(loopMsgByLine.get(24)).toContain('range.getValues()');
+    expect(loopMsgByLine.get(24)).not.toContain("from 'getSheets()'");
+    expect(loopMsgByLine.get(25)).toContain('range.getValues()');
+    expect(loopMsgByLine.get(25)).not.toContain("from 'getSheets()'");
+    expect(loopMsgByLine.get(26)).toContain("from 'getSheets()'");
+    expect(loopMsgByLine.get(27)).toContain("from 'getSheets()'");
+
+    // 2. require-lock-release 4-engine scope-boundary regressions (#1, #2, #3)
+    const lockGritRegFile = join(tempDir, 'pr20-lock-four-engine.ts');
+    writeFileSync(
+      lockGritRegFile,
+      `declare function doWork(): void;
+declare function createCustomMutex(): { tryLock(ms: number): boolean };
+
+export function ngNestedFinallyClosure() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(1000);
+  try {
+    doWork();
+  } finally {
+    const deferred = () => lock.releaseLock();
+    void deferred;
+  }
+}
+export function okNestedLockBindingDoesNotTaintOuter() {
+  const lock = createCustomMutex();
+  const inner = () => {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(1000);
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  };
+  void inner;
+  lock.tryLock(1000);
+}
+export function ngNestedReturnDoesNotExemptOuter() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(1000);
+  const getter = () => {
+    return lock;
+  };
+  void getter;
+}
+`,
+      'utf8',
+    );
+    const expectedLockFourReg = [6, 30];
+    expect(getOxlintLines(oxlintConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+    expect(getEslintLines(eslintConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+
+    // 3. require-lock-release Tier-1 semantic regressions (#7, #9, #10, #11, #17, #18, #19)
+    const lockTier1RegFile = join(tempDir, 'pr20-lock-tier1.ts');
+    writeFileSync(
+      lockTier1RegFile,
+      `declare function doWork(): void;
+declare function riskySetup(): number;
+
+export function okConstAliasRelease() {
+  const lock = LockService.getScriptLock();
+  const alias = lock;
+  alias.waitLock(1000);
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okAcquireOriginalReleaseAlias() {
+  const lock = LockService.getScriptLock();
+  const alias = lock;
+  lock.waitLock(1000);
+  try {
+    doWork();
+  } finally {
+    alias.releaseLock();
+  }
+}
+export function okParenthesizedNegatedTryLock() {
+  const lock = LockService.getScriptLock();
+  if (!(lock.tryLock(1000))) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okComputedMethodKeyInsideTry() {
+  const lock = LockService.getScriptLock();
+  try {
+    const obj = { [String(lock.waitLock(1000))]() {} };
+    void obj;
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okAcquireInCatchWithFinally() {
+  const lock = LockService.getScriptLock();
+  try {
+    doWork();
+  } catch {
+    lock.waitLock(1000);
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okShortCircuitTryLockRhs(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  if (ready && lock.tryLock(1000)) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function okShortCircuitNegatedOrRhs(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  if (!ready || !lock.tryLock(1000)) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ngShortCircuitTryLockLhs(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(1000) && ready) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ngPreEvaluatedBoolVarShortCircuit(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  const ok = lock.tryLock(1000);
+  if (ready && ok) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ngWaitLockInPositiveIf() {
+  const lock = LockService.getScriptLock();
+  if (lock.waitLock(1000) as unknown as boolean) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ngWaitLockInNegatedIf() {
+  const lock = LockService.getScriptLock();
+  if (!(lock.waitLock(1000) as unknown as boolean)) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ngWaitLockInBoolVarIf() {
+  const lock = LockService.getScriptLock();
+  const res = lock.waitLock(1000) as unknown as boolean;
+  if (!res) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ngMultiDeclaratorRiskySetup() {
+  const lock = LockService.getScriptLock();
+  const ok = lock.tryLock(1000), setup = riskySetup();
+  if (!ok) return;
+  try {
+    doWork();
+    void setup;
+  } finally {
+    lock.releaseLock();
+  }
+}
+`,
+      'utf8',
+    );
+    // Expected reported lines:
+    // L73: ngShortCircuitTryLockLhs
+    // L83: ngPreEvaluatedBoolVarShortCircuit
+    // L94: ngWaitLockInPositiveIf
+    // L104: ngWaitLockInNegatedIf
+    // L113: ngWaitLockInBoolVarIf
+    // L123: ngMultiDeclaratorRiskySetup
+    const expectedLockTier1Reg = [73, 83, 94, 104, 113, 123];
+    expect(getOxlintLines(oxlintConfigPath, lockTier1RegFile)).toEqual(
+      expectedLockTier1Reg,
+    );
+    expect(getEslintLines(eslintConfigPath, lockTier1RegFile)).toEqual(
+      expectedLockTier1Reg,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, lockTier1RegFile)).toEqual(
+      expectedLockTier1Reg,
+    );
+  });
 });
