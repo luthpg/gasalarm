@@ -15,13 +15,14 @@
 | `src/spec.ts` | ルール名、推奨／info 集合、非対応グローバル、Node 組み込み、GAS トリガー、シンプルトリガー制限 API、コンテナバインド API、`google.script.run` ビルダーメソッド、ループ内 API の SSoT | 他モジュール非依存 |
 | `src/estree/types.ts` | 最小限の ESTree 型定義（`AstNode`, `RuleContext`, `RuleModule`）と `isShadowedInScope` / `isValueScopeVariable` | 外部依存なし |
 | `src/estree/helpers.ts` | ESTree 共通ヘルパー（静的文字列抽出、AST 走査、トップレベル関数収集、`Protection` 由来判定、シンプルトリガー制限 API 分類） | `src/spec.ts`, `src/estree/types.ts` |
-| `src/estree/rules/*.ts` | 12 ルールの ESTree 個別実装 | `src/spec.ts`, `src/estree/{types,helpers}.ts` のみ |
+| `src/estree/rules/*.ts` | 13 ルールの ESTree 個別実装 | `src/spec.ts`, `src/estree/{types,helpers}.ts` のみ |
+| `src/biome/ast-helpers.ts` | Biome JS プラグイン用の軽量 AST/Semantic 走査・ノード同定ヘルパー（`spec.ts` 非依存でツリーシェイキング維持） | `@biomejs/runtime/plugin`, `src/biome/helpers.ts` |
 | `src/biome/diagnostic.ts` | Biome JS プラグイン共通の `[gasalarm/<rule>] ` プレフィックス付き診断報告ヘルパー（`reportBiomeDiagnostic`） | `@biomejs/runtime/plugin`, `src/spec.ts` |
 | `src/biome/helpers.ts` | Biome JS プラグイン用 CST/Semantic 判定ヘルパー（`isValueShadowed`, `unwrapParenthesized`, `decodeJsStringLiteral` 等） | `@biomejs/runtime/plugin`, `src/spec.ts` |
 | `src/biome/simple-trigger-helpers.ts` | Biome JS プラグイン用シンプルトリガー関数収集・間接呼び出し追跡・`Protection` 由来判定ヘルパー | `@biomejs/runtime/plugin`, `src/spec.ts`, `src/biome/helpers.ts` |
-| `src/biome/rules/*.ts` | 12 ルールの Biome v2.6 JS プラグイン個別実装 | `@biomejs/runtime/plugin`, `src/spec.ts`, `src/biome/*.ts` |
-| `src/index.ts` | `rules`, `recommendedRules`, `plugin`, `default`, `spec`, 型再エクスポート | `src/estree/**`, `src/spec.ts` |
-| `scripts/generate-biome-plugins.ts` | GritQL ファイル群、`preset.json`、および二重構成 `biome-manifest.json` のビルド時生成 | `node:fs`, `node:path`, `src/spec.ts` |
+| `src/biome/rules/*.ts` | 13 ルールの Biome v2.6 JS プラグイン個別実装（および `src/biome/strict/*.ts` 4 種） | `@biomejs/runtime/plugin`, `src/spec.ts`, `src/biome/*.ts` |
+| `src/index.ts` | `rules`, `recommendedRules`, `strictRules`, `standaloneRules`, `standaloneStrictRules`, `clientRules`, `plugin`, `default`, `spec`, 型再エクスポート | `src/estree/**`, `src/spec.ts` |
+| `scripts/generate-biome-plugins.ts` | GritQL ファイル群、`preset*.json`（5 種）、および二重構成 `biome-manifest.json` のビルド時生成 | `node:fs`, `node:path`, `src/spec.ts` |
 
 ## 3. 対応ランタイム・依存方針
 
@@ -36,7 +37,7 @@
 - `dist/index.mjs` / `dist/index.cjs`（ESM / CJS）
 - `dist/index.d.mts` / `dist/index.d.cts` / `dist/index.d.ts`（型定義）
 - `dist/spec.mjs` / `dist/spec.cjs` / `dist/spec.d.mts` / `dist/spec.d.cts`
-- `dist/biome/js/<rule>.js`（`RULE_NAMES` の 12 ファイル、単一ファイル ESM、`@biomejs/runtime/plugin` のみ外部参照）
-- `dist/biome/preset.json`（`resolutionKind: "config"` による相対解決対応、推奨 10 ルールの GritQL プラグイン群）
-- `dist/biome/rules/<rule>.grit`（`RULE_NAMES` の 12 ファイル、GritQL フォールバック / 2.0〜2.5 互換）
-- `biome-manifest.json`（Biome 2.6+ パッケージマニフェスト：JS 既定＋`*-grit` フォールバック）
+- `dist/biome/js/<rule>.js`（`RULE_NAMES` の 13 ファイル＋`strict/` 4 ファイル、単一ファイル ESM、`@biomejs/runtime/plugin` のみ外部参照）
+- `dist/biome/preset*.json`（`resolutionKind: "config"` による相対解決対応、5 プリセットの GritQL プラグイン群）
+- `dist/biome/rules/<rule>.grit`（`RULE_NAMES` の 13 ファイル＋`strict/` 4 ファイル、GritQL フォールバック / 2.0〜2.5 互換）
+- `biome-manifest.json`（Biome 2.6+ パッケージマニフェスト：JS 既定＋`*-grit` フォールバック、5 プリセット）

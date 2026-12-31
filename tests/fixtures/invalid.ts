@@ -138,3 +138,7 @@ export function badModernWebGlobals(input: Record<string, unknown>) {
   const jsonRes = Response.json({ ok: true });
   return [cloned, sig, headers, req, res, jsonRes];
 }
+
+export function badLock() {
+  LockService.getScriptLock().waitLock(10000);
+}

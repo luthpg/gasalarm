@@ -324,7 +324,7 @@ export default [
     expect(gasalarmDiags).toHaveLength(0);
   });
 
-  it('Oxlint detects all 9 recommended gasalarm rules on invalid.ts', () => {
+  it('Oxlint detects all 10 recommended gasalarm rules on invalid.ts', () => {
     const res = runCommand(
       OXLINT_BIN,
       ['-c', oxlintConfigPath, '--format=json', INVALID_FIXTURE],
@@ -352,7 +352,7 @@ export default [
     expect(res.status, `Biome JS output:\n${res.output}`).toBe(0);
   });
 
-  it('Biome JS plugins detect all 9 recommended rule categories on invalid.ts with ESTree-matching messages', () => {
+  it('Biome JS plugins detect all 10 recommended rule categories on invalid.ts with ESTree-matching messages', () => {
     const res = runCommand(
       BIOME_BIN,
       [
@@ -395,6 +395,9 @@ export default [
     expect(res.output).toContain(
       "[gasalarm/no-simple-trigger-restricted-api] API 'SpreadsheetApp.openById()' cannot be used inside simple trigger 'onOpen'",
     );
+    expect(res.output).toContain(
+      "[gasalarm/require-lock-release] Avoid calling 'waitLock()' directly on 'LockService.getScriptLock()'",
+    );
   });
 
   it('Biome GritQL plugins report zero diagnostics on valid.ts', () => {
@@ -406,7 +409,7 @@ export default [
     expect(res.status, `Biome GritQL output:\n${res.output}`).toBe(0);
   });
 
-  it('Biome GritQL plugins detect all 9 recommended rule categories on invalid.ts', () => {
+  it('Biome GritQL plugins detect all 10 recommended rule categories on invalid.ts', () => {
     const res = runCommand(
       BIOME_BIN,
       [
@@ -448,6 +451,9 @@ export default [
     );
     expect(res.output).toContain(
       '[gasalarm/no-simple-trigger-restricted-api] This API cannot be used inside simple triggers',
+    );
+    expect(res.output).toContain(
+      "[gasalarm/require-lock-release] Avoid calling 'tryLock()'/'waitLock()' directly on 'LockService.get*Lock()'",
     );
   });
 
@@ -975,7 +981,14 @@ export { ss };
   sheet.getRange('A1').protect().removeEditor('ok@example.com');
   PropertiesService.getScriptProperties().setProperty('k', 'v');
   CacheService.getUserCache().put('k', 'v');
-  LockService.getDocumentLock().tryLock(100);
+  const lock = LockService.getDocumentLock();
+  if (lock.tryLock(100)) {
+    try {
+      void lock;
+    } finally {
+      lock.releaseLock();
+    }
+  }
   ScriptApp.getScriptId();
   ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.LIMITED);
   Maps.newGeocoder();
@@ -2140,7 +2153,7 @@ export function shadowedExpanded(
     );
   });
 
-  it('enforces all 4 presets (recommended, strict, standalone, client) and severity elevation across Oxlint, ESLint, Biome JS, and Biome GritQL', () => {
+  it('enforces all 5 presets (recommended, strict, standalone, standalone-strict, client) and severity elevation across Oxlint, ESLint, Biome JS, and Biome GritQL', () => {
     const presetWorkspace = join(tempDir, 'presets-workspace');
     mkdirSync(join(presetWorkspace, 'node_modules', '@ciderjs'), {
       recursive: true,
@@ -2167,6 +2180,9 @@ export function onOpen() {
 export function bound() {
   return SpreadsheetApp.getActiveSpreadsheet();
 }
+export function leakyLock() {
+  LockService.getScriptLock().waitLock(10000);
+}
 `,
       'utf8',
     );
@@ -2190,6 +2206,8 @@ export function send() {
     );
 
     type NormDiag = { line: number; severity: 'error' | 'warn' | 'info' };
+    type EstreePresetKey =
+      'recommended' | 'strict' | 'standalone' | 'standaloneStrict' | 'client';
     const sortDiags = (list: NormDiag[]): NormDiag[] =>
       [...list].sort(
         (a, b) => a.line - b.line || a.severity.localeCompare(b.severity),
@@ -2207,7 +2225,7 @@ export function send() {
     ).href;
 
     const runOxlintPreset = (
-      presetName: 'recommended' | 'strict' | 'standalone' | 'client',
+      presetName: EstreePresetKey,
       filePath: string,
     ): NormDiag[] => {
       const cfgPath = join(presetWorkspace, `oxlint.${presetName}.config.mjs`);
@@ -2245,7 +2263,7 @@ export default {
     };
 
     const runEslintPreset = (
-      presetName: 'recommended' | 'strict' | 'standalone' | 'client',
+      presetName: EstreePresetKey,
       filePath: string,
     ): NormDiag[] => {
       const cfgPath = join(presetWorkspace, `eslint.${presetName}.config.mjs`);
@@ -2332,15 +2350,17 @@ export default [
       );
     };
 
-    // 1. recommended: L1 (warn), L4 (warn); Biome also emits L9 (info)
+    // 1. recommended: L1 (warn), L4 (warn), L15 (warn); Biome also emits L9 (info)
     const expectedRecommendedEstree: NormDiag[] = [
       { line: 1, severity: 'warn' },
       { line: 4, severity: 'warn' },
+      { line: 15, severity: 'warn' },
     ];
     const expectedRecommendedBiome: NormDiag[] = [
       { line: 1, severity: 'warn' },
       { line: 4, severity: 'warn' },
       { line: 9, severity: 'info' },
+      { line: 15, severity: 'warn' },
     ];
     expect(runOxlintPreset('recommended', serverProbe)).toEqual(
       expectedRecommendedEstree,
@@ -2355,11 +2375,12 @@ export default [
       runBiomePreset('@ciderjs/gasalarm/presets/recommended-grit', serverProbe),
     ).toEqual(expectedRecommendedBiome);
 
-    // 2. strict: L1 (error), L4 (error), L9 (warn) — identical across all 4 engines!
+    // 2. strict: L1 (error), L4 (error), L9 (warn), L15 (error) — identical across all 4 engines!
     const expectedStrict: NormDiag[] = [
       { line: 1, severity: 'error' },
       { line: 4, severity: 'error' },
       { line: 9, severity: 'warn' },
+      { line: 15, severity: 'error' },
     ];
     expect(runOxlintPreset('strict', serverProbe)).toEqual(expectedStrict);
     expect(runEslintPreset('strict', serverProbe)).toEqual(expectedStrict);
@@ -2382,12 +2403,14 @@ export default [
       { line: 1, severity: 'warn' },
       { line: 4, severity: 'warn' },
       { line: 12, severity: 'error' },
+      { line: 15, severity: 'warn' },
     ];
     const expectedStandaloneBiome: NormDiag[] = [
       { line: 1, severity: 'warn' },
       { line: 4, severity: 'warn' },
       { line: 9, severity: 'info' },
       { line: 12, severity: 'error' },
+      { line: 15, severity: 'warn' },
     ];
     expect(runOxlintPreset('standalone', serverProbe)).toEqual(
       expectedStandaloneEstree,
@@ -2409,7 +2432,41 @@ export default [
       ),
     ).toEqual(expectedStandaloneBiome);
 
-    // 4. client: allows browser APIs (#token, fetch) and catches L9 + L10 (error) across all 4 engines
+    // 4. standalone-strict (ESTree: standaloneStrict): strict + L12 no-container-bound-api (error)
+    const expectedStandaloneStrict: NormDiag[] = [
+      { line: 1, severity: 'error' },
+      { line: 4, severity: 'error' },
+      { line: 9, severity: 'warn' },
+      { line: 12, severity: 'error' },
+      { line: 15, severity: 'error' },
+    ];
+    expect(runOxlintPreset('standaloneStrict', serverProbe)).toEqual(
+      expectedStandaloneStrict,
+    );
+    expect(runEslintPreset('standaloneStrict', serverProbe)).toEqual(
+      expectedStandaloneStrict,
+    );
+    expect(
+      runBiomePreset(
+        '@ciderjs/gasalarm/presets/standalone-strict',
+        serverProbe,
+      ),
+    ).toEqual(expectedStandaloneStrict);
+    expect(
+      runBiomePreset(
+        '@ciderjs/gasalarm/presets/standalone-strict-grit',
+        serverProbe,
+      ),
+    ).toEqual(expectedStandaloneStrict);
+    expect(
+      runBiomePreset(
+        '@ciderjs/gasalarm/configs/standalone-strict',
+        serverProbe,
+        'extends',
+      ),
+    ).toEqual(expectedStandaloneStrict);
+
+    // 5. client: allows browser APIs (#token, fetch) and catches L9 + L10 (error) across all 4 engines
     const expectedClient: NormDiag[] = [
       { line: 9, severity: 'error' },
       { line: 10, severity: 'error' },
@@ -3378,6 +3435,718 @@ export function run(r: { getValue(): unknown }, xs: number[]) {
     );
     expect(parsed.diagnostics[2]?.message).toMatch(
       /^\[gasalarm\/no-api-in-loop\] /,
+    );
+  });
+
+  it('detects scope-sensitive location/history globals in Tier-1 (Oxlint, ESLint, Biome JS) with shadowing exclusion and omits them from Biome GritQL', () => {
+    const locHistFile = join(tempDir, 'location-history.ts');
+    writeFileSync(
+      locHistFile,
+      `export function badLocHist() {
+  const href = location.href;
+  const gLoc = globalThis.location;
+  history.pushState({}, '', '/');
+  const refLoc = location;
+  const refHist = history;
+  return [href, gLoc, refLoc, refHist];
+}
+export function shadowedLocHist(history: string[]) {
+  const location = { href: 'https://example.com' };
+  history.push(location.href);
+  const safeTypeof = typeof globalThis.location;
+  const propObj = { location: 1, history: 2 };
+  return [location, history, safeTypeof, propObj];
+}
+`,
+      'utf8',
+    );
+    const expectedTier1 = [2, 3, 4, 5, 6];
+    expect(getOxlintLines(oxlintConfigPath, locHistFile)).toEqual(
+      expectedTier1,
+    );
+    expect(getEslintLines(eslintConfigPath, locHistFile)).toEqual(
+      expectedTier1,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, locHistFile)).toEqual(
+      expectedTier1,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, locHistFile)).toEqual([]);
+  });
+
+  it('detects all 31 newly added Range batch-equivalent APIs in no-api-in-loop across all 4 engines', () => {
+    const expandedLoopFile = join(tempDir, 'expanded-loop-apis.ts');
+    writeFileSync(
+      expandedLoopFile,
+      `export function expandedLoop(r: any) {
+  for (let i = 0; i < 3; i++) {
+    r.getDisplayValue();
+    r.getFormulaR1C1();
+    r.setFormulaR1C1('=R[0]C[-1]');
+    r.getNote();
+    r.setNote('note');
+    r.getDataValidation();
+    r.setDataValidation(null);
+    r.getFontWeight();
+    r.setFontWeight('bold');
+    r.getFontStyle();
+    r.setFontStyle('italic');
+    r.getFontSize();
+    r.setFontSize(12);
+    r.getFontFamily();
+    r.setFontFamily('Arial');
+    r.getFontLine();
+    r.setFontLine('underline');
+    r.getRichTextValue();
+    r.setRichTextValue(null);
+    r.getTextStyle();
+    r.setTextStyle(null);
+    r.getHorizontalAlignment();
+    r.setHorizontalAlignment('center');
+    r.getVerticalAlignment();
+    r.setVerticalAlignment('middle');
+    r.getWrapStrategy();
+    r.setWrapStrategy(null);
+    r.getBackgroundObject();
+    r.setBackgroundObject(null);
+    r.getFontColorObject();
+    r.setFontColorObject(null);
+  }
+}
+`,
+      'utf8',
+    );
+    const expectedExpanded = Array.from({ length: 31 }, (_, i) => i + 3);
+    expect(getOxlintLines(oxlintConfigPath, expandedLoopFile)).toEqual(
+      expectedExpanded,
+    );
+    expect(getEslintLines(eslintConfigPath, expandedLoopFile)).toEqual(
+      expectedExpanded,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, expandedLoopFile)).toEqual(
+      expectedExpanded,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, expandedLoopFile)).toEqual(
+      expectedExpanded,
+    );
+  });
+
+  it('recognizes cross-sheet getSheets() scans and tracks same-file helper indirect calls in no-api-in-loop across Tier-1 (Oxlint, ESLint, Biome JS)', () => {
+    const loopTier1File = join(tempDir, 'loop-cross-sheet-and-helpers.ts');
+    writeFileSync(
+      loopTier1File,
+      `function readA1Marker(sheet: any) {
+  return String(sheet.getRange(1, 1).getValue() ?? '');
+}
+function enforcePlainText(cell: any) {
+  cell.setNumberFormat('@');
+}
+function writeSingle(r: any, v: string) {
+  r.setFormula(v);
+}
+function writeWrapper(r: any, v: string) {
+  writeSingle(r, v);
+}
+function cycleA(n: number): number {
+  return n > 0 ? cycleB(n - 1) : 0;
+}
+function cycleB(n: number): number {
+  return n > 0 ? cycleA(n - 1) : 0;
+}
+function helperWithOwnLoop(r: any) {
+  for (let k = 0; k < 2; k++) {
+    r.getValue();
+  }
+}
+export function runScans(ss: any, range: any, rows: string[]) {
+  for (const sheet of ss.getSheets()) {
+    sheet.getRange(1, 1).getValue();
+    const cell = sheet.getRange(1, 1);
+    cell.setValue('');
+    enforcePlainText(cell);
+  }
+  const matched = ss.getSheets().filter((s: any) => readA1Marker(s) === 'role');
+  for (const s of ss.getSheets()) {
+    for (let r = 1; r <= 5; r++) {
+      s.getRange(r, 1).getValue();
+    }
+  }
+  for (const row of rows) {
+    writeWrapper(range, row);
+    cycleA(2);
+    helperWithOwnLoop(range);
+  }
+  return matched;
+}
+export function shadowedHelper(readA1Marker: (x: unknown) => string, ss: any) {
+  for (const s of ss.getSheets()) {
+    readA1Marker(s);
+  }
+}
+`,
+      'utf8',
+    );
+
+    // Expected reported lines:
+    // L21: r.getValue() inside helperWithOwnLoop's own loop (NOT doubled at L40!)
+    // L26: direct cross-sheet getValue()
+    // L28: direct cross-sheet setValue('')
+    // L29: indirect cross-sheet enforcePlainText(cell) -> setNumberFormat()
+    // L31: indirect cross-sheet readA1Marker(s) -> getValue()
+    // L34: nested row loop inside getSheets() -> standard same-sheet range.getValues()
+    // L38: indirect 2-hop writeWrapper(range, row) -> setFormula()
+    const expectedLines = [21, 26, 28, 29, 31, 34, 38];
+    expect(getOxlintLines(oxlintConfigPath, loopTier1File)).toEqual(
+      expectedLines,
+    );
+    expect(getEslintLines(eslintConfigPath, loopTier1File)).toEqual(
+      expectedLines,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, loopTier1File)).toEqual(
+      expectedLines,
+    );
+
+    // Verify cross-sheet vs same-sheet message differentiation on Biome JS & Oxlint
+    const biomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        loopTier1File,
+      ],
+      ROOT,
+    );
+    const biomeParsed = JSON.parse(
+      biomeRes.stdout.slice(biomeRes.stdout.indexOf('{')),
+    ) as {
+      diagnostics: Array<{
+        message: string;
+        location?: { range?: { start?: { line?: number } } };
+      }>;
+    };
+    const msgByLine = new Map<number, string>();
+    for (const d of biomeParsed.diagnostics) {
+      msgByLine.set(d.location?.range?.start?.line ?? 0, d.message);
+    }
+    expect(msgByLine.get(26)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(msgByLine.get(28)).toContain('clearContent()');
+    expect(msgByLine.get(29)).toContain("Avoid calling 'enforcePlainText()'");
+    expect(msgByLine.get(29)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(msgByLine.get(31)).toContain("Avoid calling 'readA1Marker()'");
+    expect(msgByLine.get(31)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(msgByLine.get(34)).toContain('range.getValues()');
+    expect(msgByLine.get(34)).not.toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(msgByLine.get(38)).toContain("Avoid calling 'writeWrapper()'");
+    expect(msgByLine.get(38)).toContain("because it calls 'setFormula()'");
+  });
+
+  it('enforces require-lock-release (NG-1..NG-6 and OK-1..OK-6 across all 4 engines; NG-7 and shadowing across Tier-1)', () => {
+    const lockFourFile = join(tempDir, 'require-lock-release-four.ts');
+    writeFileSync(
+      lockFourFile,
+      `declare function doWork(): void;
+declare function cleanup(): void;
+declare function createCustomMutex(): { tryLock(ms: number): boolean };
+
+export function ng1DirectChains() {
+  LockService.getScriptLock().waitLock(10000);
+  LockService.getUserLock().tryLock(5000);
+  LockService.getDocumentLock().waitLock(3000);
+}
+export function ng2NoTryFinally() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  doWork();
+  lock.releaseLock();
+}
+export function ng3TryCatchWithoutFinally() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    doWork();
+  } catch {
+    lock.releaseLock();
+  }
+}
+export function ng4FinallyWithoutRelease() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    doWork();
+  } finally {
+    cleanup();
+  }
+}
+export function ng5IfTryLockWithoutFinally() {
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(10000)) {
+    doWork();
+    lock.releaseLock();
+  }
+}
+export function ng6GuardReturnWithoutFinally() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  doWork();
+  lock.releaseLock();
+}
+export function ok1ImmediateTryFinally() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ok2GuardClauseThenTryFinally() {
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(10000)) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ok2BoolVarGuard() {
+  const lock = LockService.getScriptLock();
+  const acquired = lock.tryLock(10000);
+  if (!acquired) throw new Error('busy');
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ok3PositiveIfTryFinally() {
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(10000)) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ok4AcquireInsideTry() {
+  let lock: GoogleAppsScript.Lock.Lock | null = null;
+  try {
+    lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    doWork();
+  } finally {
+    if (lock?.hasLock()) {
+      lock.releaseLock();
+    }
+  }
+}
+export function ok4OptionalRelease() {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+    doWork();
+  } finally {
+    lock?.releaseLock();
+  }
+}
+export function ok5FactoryReturnsLock() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  return lock;
+}
+export function ok6HasLockAndCustomMutex() {
+  const lock = LockService.getScriptLock();
+  if (lock.hasLock()) {
+    doWork();
+  }
+  const mutex = createCustomMutex();
+  mutex.tryLock(1000);
+}
+`,
+      'utf8',
+    );
+    const expectedFour = [6, 7, 8, 12, 18, 27, 36, 43];
+    expect(getOxlintLines(oxlintConfigPath, lockFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getEslintLines(eslintConfigPath, lockFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, lockFourFile)).toEqual(
+      expectedFour,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, lockFourFile)).toEqual(
+      expectedFour,
+    );
+
+    // Tier-1 only: NG-7 (unprotected statement between acquire & try...finally) + LockService shadowing
+    const lockTier1File = join(tempDir, 'require-lock-release-tier1.ts');
+    writeFileSync(
+      lockTier1File,
+      `declare function riskySetup(): void;
+declare function doWork(): void;
+
+export function ng7GapBeforeTry() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  riskySetup();
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ng7GapAfterGuard() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  riskySetup();
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okShadowedLockService(LockService: {
+  getScriptLock(): { waitLock(ms: number): void };
+}) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+}
+`,
+      'utf8',
+    );
+    const expectedTier1 = [6, 16];
+    expect(getOxlintLines(oxlintConfigPath, lockTier1File)).toEqual(
+      expectedTier1,
+    );
+    expect(getEslintLines(eslintConfigPath, lockTier1File)).toEqual(
+      expectedTier1,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, lockTier1File)).toEqual(
+      expectedTier1,
+    );
+  });
+
+  it('handles PR #20 review regressions across no-api-in-loop and require-lock-release', () => {
+    // 1. no-api-in-loop Tier-1 regressions (#4, #5, #12, #13, #15, #20)
+    const loopRegFile = join(tempDir, 'pr20-no-api-in-loop.ts');
+    writeFileSync(
+      loopRegFile,
+      `const readTyped = ((r: any) => r.getValue()) satisfies (r: any) => unknown;
+function helperComputedMethod(r: any) {
+  return { [r.getValue()]() {} };
+}
+function helperInstanceField(r: any) {
+  return class {
+    value = r.getValue();
+  };
+}
+function helperComputedFieldKey(r: any) {
+  return class {
+    [r.getValue()] = 1;
+  };
+}
+export function loopChecks(ss: any, range: any, rows: number[]) {
+  for (const sheet of ss.getSheets()) {
+    sheet.getRange(1, 1).getValue();
+    sheet.getRange(1, 1).getDisplayValue();
+    sheet.getRange(1, 1).getNote();
+    sheet.getRange(1, 1).getBackground();
+  }
+  const sheets = ss.getSheets();
+  for (const r of rows) {
+    sheets[0].getRange(r, 1).getValue();
+    sheets.at(0).getRange(r, 1).getValue();
+    sheets[r].getRange(1, 1).getValue();
+    sheets.at(r).getRange(1, 1).getValue();
+    (readTyped as typeof readTyped)(range);
+    helperComputedMethod(range);
+    helperInstanceField(range);
+    helperComputedFieldKey(range);
+  }
+}
+`,
+      'utf8',
+    );
+    // Expected lines:
+    // L17, L18, L19, L20 (cross-sheet direct)
+    // L24, L25 (constant index -> same-sheet)
+    // L26, L27 (dynamic index -> cross-sheet)
+    // L28 (TS-wrapped helper decl + TS-wrapped call)
+    // L29 (helper with computed method name)
+    // L30 NOT reported (non-static class field initializer)
+    // L31 (helper with computed class field key)
+    const expectedLoopReg = [17, 18, 19, 20, 24, 25, 26, 27, 28, 29, 31];
+    expect(getOxlintLines(oxlintConfigPath, loopRegFile)).toEqual(
+      expectedLoopReg,
+    );
+    expect(getEslintLines(eslintConfigPath, loopRegFile)).toEqual(
+      expectedLoopReg,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, loopRegFile)).toEqual(
+      expectedLoopReg,
+    );
+
+    // Check cross-sheet vs same-sheet and values.batchGet message accuracy (#12, #20)
+    const loopBiomeRes = runCommand(
+      BIOME_BIN,
+      [
+        'lint',
+        '--config-path',
+        biomeJsConfigPath,
+        '--reporter=rdjson',
+        loopRegFile,
+      ],
+      ROOT,
+    );
+    const loopParsed = JSON.parse(
+      loopBiomeRes.stdout.slice(loopBiomeRes.stdout.indexOf('{')),
+    ) as {
+      diagnostics: Array<{
+        message: string;
+        location?: { range?: { start?: { line?: number } } };
+      }>;
+    };
+    const loopMsgByLine = new Map<number, string>();
+    for (const d of loopParsed.diagnostics) {
+      loopMsgByLine.set(d.location?.range?.start?.line ?? 0, d.message);
+    }
+    expect(loopMsgByLine.get(17)).toContain('values.batchGet');
+    expect(loopMsgByLine.get(18)).toContain('values.batchGet');
+    expect(loopMsgByLine.get(19)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(loopMsgByLine.get(19)).not.toContain('values.batchGet');
+    expect(loopMsgByLine.get(20)).toContain(
+      "iterates across sheets from 'getSheets()'",
+    );
+    expect(loopMsgByLine.get(20)).not.toContain('values.batchGet');
+    expect(loopMsgByLine.get(24)).toContain('range.getValues()');
+    expect(loopMsgByLine.get(24)).not.toContain("from 'getSheets()'");
+    expect(loopMsgByLine.get(25)).toContain('range.getValues()');
+    expect(loopMsgByLine.get(25)).not.toContain("from 'getSheets()'");
+    expect(loopMsgByLine.get(26)).toContain("from 'getSheets()'");
+    expect(loopMsgByLine.get(27)).toContain("from 'getSheets()'");
+
+    // 2. require-lock-release 4-engine scope-boundary regressions (#1, #2, #3)
+    const lockGritRegFile = join(tempDir, 'pr20-lock-four-engine.ts');
+    writeFileSync(
+      lockGritRegFile,
+      `declare function doWork(): void;
+declare function createCustomMutex(): { tryLock(ms: number): boolean };
+
+export function ngNestedFinallyClosure() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(1000);
+  try {
+    doWork();
+  } finally {
+    const deferred = () => lock.releaseLock();
+    void deferred;
+  }
+}
+export function okNestedLockBindingDoesNotTaintOuter() {
+  const lock = createCustomMutex();
+  const inner = () => {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(1000);
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  };
+  void inner;
+  lock.tryLock(1000);
+}
+export function ngNestedReturnDoesNotExemptOuter() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(1000);
+  const getter = () => {
+    return lock;
+  };
+  void getter;
+}
+`,
+      'utf8',
+    );
+    const expectedLockFourReg = [6, 30];
+    expect(getOxlintLines(oxlintConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+    expect(getEslintLines(eslintConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+    expect(getBiomeLines(biomeGritConfigPath, lockGritRegFile)).toEqual(
+      expectedLockFourReg,
+    );
+
+    // 3. require-lock-release Tier-1 semantic regressions (#7, #9, #10, #11, #17, #18, #19)
+    const lockTier1RegFile = join(tempDir, 'pr20-lock-tier1.ts');
+    writeFileSync(
+      lockTier1RegFile,
+      `declare function doWork(): void;
+declare function riskySetup(): number;
+
+export function okConstAliasRelease() {
+  const lock = LockService.getScriptLock();
+  const alias = lock;
+  alias.waitLock(1000);
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okAcquireOriginalReleaseAlias() {
+  const lock = LockService.getScriptLock();
+  const alias = lock;
+  lock.waitLock(1000);
+  try {
+    doWork();
+  } finally {
+    alias.releaseLock();
+  }
+}
+export function okParenthesizedNegatedTryLock() {
+  const lock = LockService.getScriptLock();
+  if (!(lock.tryLock(1000))) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okComputedMethodKeyInsideTry() {
+  const lock = LockService.getScriptLock();
+  try {
+    const obj = { [String(lock.waitLock(1000))]() {} };
+    void obj;
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okAcquireInCatchWithFinally() {
+  const lock = LockService.getScriptLock();
+  try {
+    doWork();
+  } catch {
+    lock.waitLock(1000);
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function okShortCircuitTryLockRhs(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  if (ready && lock.tryLock(1000)) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function okShortCircuitNegatedOrRhs(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  if (!ready || !lock.tryLock(1000)) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ngShortCircuitTryLockLhs(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(1000) && ready) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ngPreEvaluatedBoolVarShortCircuit(ready: boolean) {
+  const lock = LockService.getScriptLock();
+  const ok = lock.tryLock(1000);
+  if (ready && ok) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ngWaitLockInPositiveIf() {
+  const lock = LockService.getScriptLock();
+  if (lock.waitLock(1000) as unknown as boolean) {
+    try {
+      doWork();
+    } finally {
+      lock.releaseLock();
+    }
+  }
+}
+export function ngWaitLockInNegatedIf() {
+  const lock = LockService.getScriptLock();
+  if (!(lock.waitLock(1000) as unknown as boolean)) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ngWaitLockInBoolVarIf() {
+  const lock = LockService.getScriptLock();
+  const res = lock.waitLock(1000) as unknown as boolean;
+  if (!res) return;
+  try {
+    doWork();
+  } finally {
+    lock.releaseLock();
+  }
+}
+export function ngMultiDeclaratorRiskySetup() {
+  const lock = LockService.getScriptLock();
+  const ok = lock.tryLock(1000), setup = riskySetup();
+  if (!ok) return;
+  try {
+    doWork();
+    void setup;
+  } finally {
+    lock.releaseLock();
+  }
+}
+`,
+      'utf8',
+    );
+    // Expected reported lines:
+    // L73: ngShortCircuitTryLockLhs
+    // L83: ngPreEvaluatedBoolVarShortCircuit
+    // L94: ngWaitLockInPositiveIf
+    // L104: ngWaitLockInNegatedIf
+    // L113: ngWaitLockInBoolVarIf
+    // L123: ngMultiDeclaratorRiskySetup
+    const expectedLockTier1Reg = [73, 83, 94, 104, 113, 123];
+    expect(getOxlintLines(oxlintConfigPath, lockTier1RegFile)).toEqual(
+      expectedLockTier1Reg,
+    );
+    expect(getEslintLines(eslintConfigPath, lockTier1RegFile)).toEqual(
+      expectedLockTier1Reg,
+    );
+    expect(getBiomeLines(biomeJsConfigPath, lockTier1RegFile)).toEqual(
+      expectedLockTier1Reg,
     );
   });
 });

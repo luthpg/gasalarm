@@ -10,6 +10,7 @@ import { noStaticClassFields } from './estree/rules/no-static-class-fields.js';
 import { noTopLevelSideEffects } from './estree/rules/no-top-level-side-effects.js';
 import { noUnsupportedGlobals } from './estree/rules/no-unsupported-globals.js';
 import { noUnsupportedSyntax } from './estree/rules/no-unsupported-syntax.js';
+import { requireLockRelease } from './estree/rules/require-lock-release.js';
 import type { RuleModule } from './estree/types.js';
 import {
   CLIENT_RULE_NAMES,
@@ -42,6 +43,7 @@ export const rules: Record<string, RuleModule> = {
   'no-simple-trigger-user-identity': noSimpleTriggerUserIdentity,
   'no-container-bound-api': noContainerBoundApi,
   'no-illegal-gas-run-args': noIllegalGasRunArgs,
+  'require-lock-release': requireLockRelease,
 };
 
 export const recommendedRules: Record<string, 'error' | 'warn'> = {
@@ -54,6 +56,7 @@ export const recommendedRules: Record<string, 'error' | 'warn'> = {
   [`${PLUGIN_NAME}/no-unsupported-syntax`]: 'error',
   [`${PLUGIN_NAME}/no-top-level-side-effects`]: 'warn',
   [`${PLUGIN_NAME}/no-simple-trigger-restricted-api`]: 'error',
+  [`${PLUGIN_NAME}/require-lock-release`]: 'warn',
 };
 
 export const strictRules: Record<string, 'error' | 'warn'> = {
@@ -68,6 +71,16 @@ export const strictRules: Record<string, 'error' | 'warn'> = {
 
 export const standaloneRules: Record<string, 'error' | 'warn'> = {
   ...recommendedRules,
+  ...Object.fromEntries(
+    STANDALONE_EXTRA_RULE_NAMES.map((name) => [
+      `${PLUGIN_NAME}/${name}`,
+      'error' as const,
+    ]),
+  ),
+};
+
+export const standaloneStrictRules: Record<string, 'error' | 'warn'> = {
+  ...strictRules,
   ...Object.fromEntries(
     STANDALONE_EXTRA_RULE_NAMES.map((name) => [
       `${PLUGIN_NAME}/${name}`,
@@ -94,6 +107,9 @@ export const plugin = {
     },
     standalone: {
       rules: standaloneRules,
+    },
+    standaloneStrict: {
+      rules: standaloneStrictRules,
     },
     client: {
       rules: clientRules,

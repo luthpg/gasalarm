@@ -39,6 +39,9 @@
         "no-illegal-gas-run-args": "./dist/biome/js/no-illegal-gas-run-args.js"
       },
       {
+        "require-lock-release": "./dist/biome/js/require-lock-release.js"
+      },
+      {
         "no-api-in-loop-strict": "./dist/biome/js/strict/no-api-in-loop.js"
       },
       {
@@ -46,6 +49,9 @@
       },
       {
         "no-simple-trigger-user-identity-strict": "./dist/biome/js/strict/no-simple-trigger-user-identity.js"
+      },
+      {
+        "require-lock-release-strict": "./dist/biome/js/strict/require-lock-release.js"
       },
       {
         "no-unsupported-globals-grit": "./dist/biome/rules/no-unsupported-globals.grit"
@@ -84,6 +90,9 @@
         "no-illegal-gas-run-args-grit": "./dist/biome/rules/no-illegal-gas-run-args.grit"
       },
       {
+        "require-lock-release-grit": "./dist/biome/rules/require-lock-release.grit"
+      },
+      {
         "no-api-in-loop-strict-grit": "./dist/biome/rules/strict/no-api-in-loop.grit"
       },
       {
@@ -91,6 +100,9 @@
       },
       {
         "no-simple-trigger-user-identity-strict-grit": "./dist/biome/rules/strict/no-simple-trigger-user-identity.grit"
+      },
+      {
+        "require-lock-release-strict-grit": "./dist/biome/rules/strict/require-lock-release.grit"
       }
     ],
     "presets": {
@@ -104,6 +116,7 @@
         "no-unsupported-syntax",
         "no-top-level-side-effects",
         "no-simple-trigger-restricted-api",
+        "require-lock-release",
         "no-simple-trigger-user-identity"
       ],
       "strict": [
@@ -116,6 +129,7 @@
         "no-unsupported-syntax",
         "no-top-level-side-effects-strict",
         "no-simple-trigger-restricted-api",
+        "require-lock-release-strict",
         "no-simple-trigger-user-identity-strict"
       ],
       "standalone": [
@@ -128,7 +142,22 @@
         "no-unsupported-syntax",
         "no-top-level-side-effects",
         "no-simple-trigger-restricted-api",
+        "require-lock-release",
         "no-simple-trigger-user-identity",
+        "no-container-bound-api"
+      ],
+      "standalone-strict": [
+        "no-unsupported-globals",
+        "no-node-builtins",
+        "no-private-fields",
+        "no-static-class-fields",
+        "no-async-trigger",
+        "no-api-in-loop-strict",
+        "no-unsupported-syntax",
+        "no-top-level-side-effects-strict",
+        "no-simple-trigger-restricted-api",
+        "require-lock-release-strict",
+        "no-simple-trigger-user-identity-strict",
         "no-container-bound-api"
       ],
       "client": ["no-illegal-gas-run-args"],
@@ -142,6 +171,7 @@
         "no-unsupported-syntax-grit",
         "no-top-level-side-effects-grit",
         "no-simple-trigger-restricted-api-grit",
+        "require-lock-release-grit",
         "no-simple-trigger-user-identity-grit"
       ],
       "strict-grit": [
@@ -154,6 +184,7 @@
         "no-unsupported-syntax-grit",
         "no-top-level-side-effects-strict-grit",
         "no-simple-trigger-restricted-api-grit",
+        "require-lock-release-strict-grit",
         "no-simple-trigger-user-identity-strict-grit"
       ],
       "standalone-grit": [
@@ -166,7 +197,22 @@
         "no-unsupported-syntax-grit",
         "no-top-level-side-effects-grit",
         "no-simple-trigger-restricted-api-grit",
+        "require-lock-release-grit",
         "no-simple-trigger-user-identity-grit",
+        "no-container-bound-api-grit"
+      ],
+      "standalone-strict-grit": [
+        "no-unsupported-globals-grit",
+        "no-node-builtins-grit",
+        "no-private-fields-grit",
+        "no-static-class-fields-grit",
+        "no-async-trigger-grit",
+        "no-api-in-loop-strict-grit",
+        "no-unsupported-syntax-grit",
+        "no-top-level-side-effects-strict-grit",
+        "no-simple-trigger-restricted-api-grit",
+        "require-lock-release-strict-grit",
+        "no-simple-trigger-user-identity-strict-grit",
         "no-container-bound-api-grit"
       ],
       "client-grit": ["no-illegal-gas-run-args-grit"]
@@ -181,6 +227,9 @@
     },
     {
       "standalone": "./dist/biome/preset-standalone.json"
+    },
+    {
+      "standalone-strict": "./dist/biome/preset-standalone-strict.json"
     },
     {
       "client": "./dist/biome/preset-client.json"

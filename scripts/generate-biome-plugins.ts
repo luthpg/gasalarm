@@ -12,6 +12,10 @@ import {
   GAS_RUN_ILLEGAL_TYPED_ARRAYS,
   GAS_RUN_TYPED_ARRAY_FACTORY_METHODS,
   GAS_TRIGGER_NAMES,
+  LOCK_ACQUIRE_METHODS,
+  LOCK_RELEASE_METHOD,
+  LOCK_SERVICE_GETTER_METHODS,
+  LOCK_SERVICE_NAME,
   LOOP_SENSITIVE_APIS,
   NODE_BUILTINS,
   PLUGIN_NAME,
@@ -60,12 +64,17 @@ function writeStrictRule(name: string, content: string): void {
   );
 }
 
-// 1. no-unsupported-globals
-const callGlobals = UNSUPPORTED_GLOBALS.filter((g) => g.usage.includes('call'));
-const ctorGlobals = UNSUPPORTED_GLOBALS.filter((g) =>
+// 1. no-unsupported-globals (exclude scopeSensitive globals such as location/history in GritQL fallback)
+const gritUnsupportedGlobals = UNSUPPORTED_GLOBALS.filter(
+  (g) => !g.scopeSensitive,
+);
+const callGlobals = gritUnsupportedGlobals.filter((g) =>
+  g.usage.includes('call'),
+);
+const ctorGlobals = gritUnsupportedGlobals.filter((g) =>
   g.usage.includes('constructor'),
 );
-const memberGlobals = UNSUPPORTED_GLOBALS.filter((g) =>
+const memberGlobals = gritUnsupportedGlobals.filter((g) =>
   g.usage.includes('member'),
 );
 
@@ -106,8 +115,9 @@ ${memberGlobals
   }`,
   )
   .join(',\n')},
-${UNSUPPORTED_GLOBALS.map(
-  (g) => `  \`globalThis.${g.name}\` as $node where {
+${gritUnsupportedGlobals
+  .map(
+    (g) => `  \`globalThis.${g.name}\` as $node where {
     not $node <: within \`typeof globalThis.${g.name}\`,
     register_diagnostic(
       span = $node,
@@ -115,7 +125,8 @@ ${UNSUPPORTED_GLOBALS.map(
       severity = "error"
     )
   }`,
-).join(',\n')}
+  )
+  .join(',\n')}
 }
 `;
 writeRule('no-unsupported-globals', unsupportedGlobalsGrit);
@@ -991,6 +1002,115 @@ or {
 `;
 writeRule('no-illegal-gas-run-args', illegalGasRunArgsGrit);
 
+// 13. require-lock-release (default: "warn", strict: "error")
+const lockGetterOr = LOCK_SERVICE_GETTER_METHODS.map(
+  (method) => `\`${method}\``,
+).join(', ');
+const lockAcquireOr = LOCK_ACQUIRE_METHODS.map(
+  (method) => `\`${method}\``,
+).join(', ');
+function buildRequireLockReleaseGrit(severity: 'warn' | 'error'): string {
+  return `
+language js(typescript);
+
+pattern is_lock_fn_boundary() {
+  or {
+    JsArrowFunctionExpression(),
+    JsFunctionExpression(),
+    JsFunctionDeclaration(),
+    JsFunctionExportDefaultDeclaration(),
+    JsMethodObjectMember(),
+    JsGetterObjectMember(),
+    JsSetterObjectMember(),
+    JsMethodClassMember(),
+    JsGetterClassMember(),
+    JsSetterClassMember(),
+    JsConstructorClassMember()
+  }
+}
+
+pattern is_lock_service_getter() {
+  or {
+    \`${LOCK_SERVICE_NAME}.$getter($g_args)\`,
+    \`globalThis.${LOCK_SERVICE_NAME}.$getter($g_args)\`
+  } where {
+    $getter <: or { ${lockGetterOr} }
+  }
+}
+
+pattern is_lock_binding_in($lock_id, $scope) {
+  or {
+    JsVariableDeclarator(
+      id = $id,
+      initializer = JsInitializerClause(expression = is_lock_service_getter())
+    ) where { $id <: $lock_id },
+    \`$lhs = $rhs\` where {
+      $lhs <: $lock_id,
+      $rhs <: is_lock_service_getter()
+    }
+  } as $bind where {
+    $bind <: within $scope until is_lock_fn_boundary()
+  }
+}
+
+pattern releases_lock_in_finally($lock_id, $scope) {
+  JsTryFinallyStatement(finally_clause = $fc) as $tf where {
+    $tf <: within $scope until is_lock_fn_boundary(),
+    $fc <: contains or {
+      \`$rel.${LOCK_RELEASE_METHOD}()\`,
+      \`$rel?.${LOCK_RELEASE_METHOD}()\`
+    } as $rel_call where {
+      $rel <: $lock_id,
+      $rel_call <: within $fc until is_lock_fn_boundary()
+    }
+  }
+}
+
+or {
+  or {
+    \`${LOCK_SERVICE_NAME}.$getter($g_args).$acquire($a_args)\`,
+    \`globalThis.${LOCK_SERVICE_NAME}.$getter($g_args).$acquire($a_args)\`
+  } as $node where {
+    $getter <: or { ${lockGetterOr} },
+    $acquire <: or { ${lockAcquireOr} },
+    register_diagnostic(
+      span = $node,
+      message = "Avoid calling 'tryLock()'/'waitLock()' directly on '${LOCK_SERVICE_NAME}.get*Lock()' without storing the Lock reference. Assign it to a variable and release it in a 'try ... finally { lock.${LOCK_RELEASE_METHOD}(); }' block.",
+      severity = "${severity}"
+    )
+  },
+  \`$lock.$acquire($a_args)\` as $node where {
+    $lock <: JsIdentifierExpression(),
+    $acquire <: or { ${lockAcquireOr} },
+    or {
+      and {
+        $node <: within JsFunctionBody() as $scope until JsFunctionBody(),
+        $scope <: contains is_lock_binding_in($lock, $scope),
+        not $scope <: contains \`return $ret\` as $ret_stmt where {
+          $ret <: $lock,
+          $ret_stmt <: within $scope until is_lock_fn_boundary()
+        },
+        not $scope <: contains releases_lock_in_finally($lock, $scope)
+      },
+      and {
+        not $node <: within JsFunctionBody(),
+        $node <: within or { JsModule(), JsScript() } as $scope,
+        $scope <: contains is_lock_binding_in($lock, $scope),
+        not $scope <: contains releases_lock_in_finally($lock, $scope)
+      }
+    },
+    register_diagnostic(
+      span = $node,
+      message = "Lock acquired via 'tryLock()'/'waitLock()' must be released with '${LOCK_RELEASE_METHOD}()' in a 'try ... finally' block so exceptions do not leave the lock held.",
+      severity = "${severity}"
+    )
+  }
+}
+`;
+}
+writeRule('require-lock-release', buildRequireLockReleaseGrit('warn'));
+writeStrictRule('require-lock-release', buildRequireLockReleaseGrit('error'));
+
 // Biome preset rule lists derived from src/spec.ts SSoT
 const strictElevatedRuleNames = Object.keys(STRICT_ELEVATED_RULE_SEVERITIES);
 const strictElevatedRuleSet = new Set<string>(strictElevatedRuleNames);
@@ -1004,6 +1124,10 @@ const biomeStrictRules = biomeRecommendedRules.map((name) =>
 );
 const biomeStandaloneRules = [
   ...biomeRecommendedRules,
+  ...STANDALONE_EXTRA_RULE_NAMES,
+];
+const biomeStandaloneStrictRules = [
+  ...biomeStrictRules,
   ...STANDALONE_EXTRA_RULE_NAMES,
 ];
 const biomeClientRules = [...CLIENT_RULE_NAMES];
@@ -1026,22 +1150,24 @@ function writePresetConfig(
 }
 
 // Biome preset configs (supports `extends: ["@ciderjs/gasalarm/biome"]` and `@ciderjs/gasalarm/configs/*`)
+const biomeStrictGritPaths = biomeRecommendedRules.map((name) =>
+  strictElevatedRuleSet.has(name)
+    ? `./rules/strict/${name}.grit`
+    : `./rules/${name}.grit`,
+);
 writePresetConfig(
   'preset.json',
   biomeRecommendedRules.map((name) => `./rules/${name}.grit`),
 );
-writePresetConfig(
-  'preset-strict.json',
-  biomeRecommendedRules.map((name) =>
-    strictElevatedRuleSet.has(name)
-      ? `./rules/strict/${name}.grit`
-      : `./rules/${name}.grit`,
-  ),
-);
+writePresetConfig('preset-strict.json', biomeStrictGritPaths);
 writePresetConfig(
   'preset-standalone.json',
   biomeStandaloneRules.map((name) => `./rules/${name}.grit`),
 );
+writePresetConfig('preset-standalone-strict.json', [
+  ...biomeStrictGritPaths,
+  ...STANDALONE_EXTRA_RULE_NAMES.map((name) => `./rules/${name}.grit`),
+]);
 writePresetConfig(
   'preset-client.json',
   biomeClientRules.map((name) => `./rules/${name}.grit`),
@@ -1071,10 +1197,14 @@ const manifest = {
       recommended: [...biomeRecommendedRules],
       strict: [...biomeStrictRules],
       standalone: [...biomeStandaloneRules],
+      'standalone-strict': [...biomeStandaloneStrictRules],
       client: [...biomeClientRules],
       'recommended-grit': biomeRecommendedRules.map((name) => `${name}-grit`),
       'strict-grit': biomeStrictRules.map((name) => `${name}-grit`),
       'standalone-grit': biomeStandaloneRules.map((name) => `${name}-grit`),
+      'standalone-strict-grit': biomeStandaloneStrictRules.map(
+        (name) => `${name}-grit`,
+      ),
       'client-grit': biomeClientRules.map((name) => `${name}-grit`),
     },
   },
@@ -1082,6 +1212,7 @@ const manifest = {
     { recommended: './dist/biome/preset.json' },
     { strict: './dist/biome/preset-strict.json' },
     { standalone: './dist/biome/preset-standalone.json' },
+    { 'standalone-strict': './dist/biome/preset-standalone-strict.json' },
     { client: './dist/biome/preset-client.json' },
   ],
 };
@@ -1092,5 +1223,5 @@ const manifestJson = `${JSON.stringify(manifest, null, 2).replace(
 writeFileSync(resolve('biome-manifest.json'), manifestJson, 'utf8');
 
 console.log(
-  `Generated ${RULE_NAMES.length} Biome GritQL plugins (+ ${strictElevatedRuleNames.length} strict variants), 4 preset configs, and dual JS/GritQL biome-manifest.json`,
+  `Generated ${RULE_NAMES.length} Biome GritQL plugins (+ ${strictElevatedRuleNames.length} strict variants), 5 preset configs, and dual JS/GritQL biome-manifest.json`,
 );
