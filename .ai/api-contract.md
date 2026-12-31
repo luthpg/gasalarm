@@ -65,7 +65,30 @@
 - `GAS_RUN_BUILDER_METHODS`, `GAS_RUN_BUILDER_METHOD_SET`, `GAS_RUN_ILLEGAL_CONSTRUCTOR_SPECS`, `GAS_RUN_ILLEGAL_CONSTRUCTOR_MAP`, `GAS_RUN_ILLEGAL_CONSTRUCTORS`, `GAS_RUN_ILLEGAL_CONSTRUCTOR_SET`, `GasRunIllegalConstructorSpec`, `GasRunIllegalConstructorKind`, `GAS_RUN_ILLEGAL_TYPED_ARRAYS`, `GAS_RUN_ILLEGAL_TYPED_ARRAY_SET`, `GAS_RUN_BIGINT_TYPED_ARRAYS`, `GAS_RUN_BIGINT_TYPED_ARRAY_SET`, `GAS_RUN_TYPED_ARRAY_FACTORY_METHODS`, `GAS_RUN_TYPED_ARRAY_FACTORY_METHOD_SET`
 - `LOCK_SERVICE_NAME`, `LOCK_SERVICE_GETTER_METHODS`, `LOCK_SERVICE_GETTER_METHOD_SET`, `LOCK_ACQUIRE_METHODS`, `LOCK_ACQUIRE_METHOD_SET`, `LOCK_RELEASE_METHOD`
 
-## 5. 非推奨・破壊的変更ポリシー
+## 5. v1.0.0 凍結契約範囲・対応バージョン・非推奨ポリシー
 
-- 公開サブパス・ルール ID・定数名の削除・互換破壊はユーザー明示合意のうえでメジャー/破壊リリースとして扱い、`README.md` と本ファイルを同時更新する。
-- 新規ルール追加や `UNSUPPORTED_GLOBALS` / `NODE_BUILTINS` への追加は、既存利用者の lint 失敗に繋がりうるため影響範囲を明示する。
+### 5.1 v1.x SemVer 凍結対象（破壊的変更にはメジャーリリースが必要）
+
+- **パッケージ `exports` サブパス**: `.`, `./oxlint`, `./eslint`, `./spec`, `./biome`, `./biome/*` およびルート互換フィールド（`main`, `module`, `types`）。
+- **`biome-manifest.json`（`version: 1`）**: 公開プリセット ID（`presets/{recommended,strict,standalone,standalone-strict,client}` および `*-grit`）、個別ルール ID（`<rule>`, `<rule>-strict`, `*-grit`）、および `configs/{recommended,strict,standalone,standalone-strict,client}`。
+- **`./biome` および `./biome/*`**: `dist/biome/preset.json` と `dist/biome/rules/<rule>.grit` / `dist/biome/rules/strict/<rule>.grit` のファイルパスおよび Biome 2.0+ 互換の GritQL 構文。
+- **ルール・プリセット契約**: 全 13 ルール ID（`gasalarm/*`）、5 プリセット名およびデフォルト重要度（`recommended` / `standalone` における `no-simple-trigger-user-identity` の Biome `info` vs ESTree 非含有という意図的差分を含む）、ESTree オプションスキーマ（`allow`, `additionalCalls`）、ESTree Suggestion `messageId`。
+- **`./spec` 公開 API**: 既存の公開定数名・型名・エクスポート関数シグネチャ（`getCrossSheetLoopSuggestion` 等）・仕様オブジェクトの既存プロパティ名と型。
+
+### 5.2 非破壊的変更（マイナー / パッチで変更可能）
+
+- 新規ルール・新規プリセット・`UNSUPPORTED_GLOBALS` / `NODE_BUILTINS` / `LOOP_SENSITIVE_APIS` 等へのエントリ追加（ただし既存利用者の lint 失敗に繋がる拡充はユーザー合意のうえ影響範囲を明示しマイナー以上とする）。
+- 診断メッセージ文面の改善（Biome の `[gasalarm/<rule>] ` プレフィックスは維持）および誤検知・検出漏れ修正。
+- `dist/` 内部チャンク名（`dist/spec-*.mjs`, `dist/rolldown-runtime-*.mjs` 等、`exports` / `biome-manifest.json` 非公開の内部ファイル）。
+
+### 5.3 対応バージョンマトリクス
+
+| ランタイム / ツール | サポート範囲 | CI 検証対象・備考 |
+| :--- | :--- | :--- |
+| **Node.js** | `>=22.12.0` | CI マトリクス: Node.js 22 / 24 / 26 |
+| **Oxlint** | `>=1.x`（JS Plugins 対応版） | Tier-1 フル機能（スコープ解析・間接追跡・オプション・Suggestion） |
+| **ESLint** | `>=9` Flat Config（`10.x` 検証済） | Tier-1 フル機能（TS 解析に `typescript-eslint` 使用時は TS 6 系が必要） |
+| **Biome `>=2.6`** | `biome-manifest.json` 既定 JS プラグイン + `*-grit` フォールバック | Tier-1 フル機能（JS プラグインは Biome Developer Preview API 依存、障害時は `*-grit` へ切替可能） |
+| **Biome `2.0 – 2.5`** | `dist/biome/rules/*.grit` 直接参照（Tier-2 GritQL） | 構文ベース検出（GritQL 既知制約あり） |
+| **TypeScript** | `6.x` / `7.x`（`tsgo`） | `bundler` / `node16` 双方の型解決を検証済み |
+
