@@ -9,9 +9,9 @@
 
 ### ワークフロー権限の最小化と検証順序
 
-- **NG**: ビルドやテストだけで足りるワークフローに過剰な `permissions: write-all` を付与する。
-- **OK**: 最小権限（CI は `contents: read`、公開は `contents: read` + `id-token: write` の OIDC Trusted Publisher + `--provenance --access public --ignore-scripts`）を明示し、Node.js 24 / 26 マトリクスで `lint` → `typecheck` → `build`（`publint`）→ `test` → `check:knowledge` → `check:doc-sync` → `pack:check` の順で検証する。外部アクションは YAML 側をタグ指定とし、`gh actions-lock`（`.github/workflows/actions.lock`）で SHA をロック管理する。
-- **理由**: サプライチェーンリスクを下げつつ、未ビルド `dist/` 起因の誤検知を防ぐため。
+- **NG**: ビルドやテストだけで足りるワークフローに過剰な `permissions: write-all` を付与する。また `Check doc-sync` や `Verify npm tarball hygiene` を `if: matrix.node-version == 24` のように特定バージョン固定で限定する。
+- **OK**: 最小権限（CI は `contents: read`、公開は `contents: read` + `id-token: write` の OIDC Trusted Publisher + `--provenance --access public --ignore-scripts`）を明示し、Node.js 24 / 26 マトリクスの全ジョブで `lint` → `typecheck` → `build`（`publint`）→ `test` → `check:knowledge` → `check:doc-sync` → `pack:check` の順で検証する。外部アクションは YAML 側をタグ指定とし、`gh actions-lock`（`.github/workflows/actions.lock`）で SHA をロック管理する。
+- **理由**: サプライチェーンリスクを下げつつ未ビルド `dist/` 起因の誤検知を防ぎ、将来 Node バージョンを更新（例: 24 廃止）した際に検証ステップがサイレントにスキップされる事故を防ぐため。
 - **参照**: `.github/workflows/ci.yml`, `.github/workflows/publish.yml`, `.github/workflows/actions.lock`, `.ai/testing.md`, `package.json`
 
 ### 初回コミット前の git 状態

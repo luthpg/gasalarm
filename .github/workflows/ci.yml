@@ -47,7 +47,6 @@ jobs:
         run: pnpm run ci
 
       - name: Check doc-sync
-        if: matrix.node-version == 24
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -62,7 +61,6 @@ jobs:
           fi
 
       - name: Verify npm tarball hygiene
-        if: matrix.node-version == 24
         run: |
           PACK_JSON="$(npm pack --dry-run --json --ignore-scripts)"
           node -e '
