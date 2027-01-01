@@ -265,7 +265,7 @@ Starting with `v1.0.0`, `@ciderjs/gasalarm` follows SemVer with the following ex
 
 ## Changelog
 
-See [CHANGELOG.md](./CHANGELOG.md) for release history.
+See [CHANGELOG.md](https://github.com/luthpg/gasalarm/blob/main/CHANGELOG.md) for release history.
 
 ## License
 
