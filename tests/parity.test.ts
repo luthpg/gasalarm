@@ -17,6 +17,7 @@ import { decodeJsStringLiteral } from '../src/biome/helpers.js';
 import {
   BIOME_INFO_RULE_NAMES,
   PLUGIN_NAME,
+  PRESET_NAMES,
   RECOMMENDED_RULE_NAMES,
   RULE_NAMES,
 } from '../src/spec.js';
@@ -4185,5 +4186,164 @@ export function ngMultiDeclaratorRiskySetup() {
     expect(getBiomeLines(biomeJsConfigPath, lockTier1RegFile)).toEqual(
       expectedLockTier1Reg,
     );
+  });
+
+  it('locks v1 preset rule-set contract (intentional ESTree vs Biome user-identity difference) and required publish artifacts', async () => {
+    const distMod = (await import(
+      pathToFileURL(resolve(ROOT, 'dist', 'index.mjs')).href
+    )) as {
+      recommendedRules: Record<string, string>;
+      strictRules: Record<string, string>;
+      standaloneRules: Record<string, string>;
+      standaloneStrictRules: Record<string, string>;
+      clientRules: Record<string, string>;
+      plugin: {
+        configs: Record<string, { rules: Record<string, string> }>;
+      };
+    };
+
+    const manifest = JSON.parse(
+      readFileSync(resolve(ROOT, 'biome-manifest.json'), 'utf8'),
+    ) as {
+      version: number;
+      plugins: {
+        rules: Array<Record<string, string>>;
+        presets: Record<string, string[]>;
+      };
+      configs: Array<Record<string, string>>;
+    };
+
+    const normalizeEstree = (rulesObj: Record<string, string>): string[] =>
+      Object.keys(rulesObj)
+        .map((id) => id.replace(`${PLUGIN_NAME}/`, ''))
+        .sort();
+    const normalizeBiome = (presetRules: readonly string[]): string[] =>
+      presetRules.map((id) => id.replace(/-strict$/, '')).sort();
+
+    // 1. All 5 presets exist in ESTree configs and Biome manifest (JS & GritQL)
+    const presetMap = [
+      ['recommended', 'recommended', distMod.recommendedRules],
+      ['strict', 'strict', distMod.strictRules],
+      ['standalone', 'standalone', distMod.standaloneRules],
+      ['standalone-strict', 'standaloneStrict', distMod.standaloneStrictRules],
+      ['client', 'client', distMod.clientRules],
+    ] as const;
+
+    expect(presetMap.map(([name]) => name)).toEqual([...PRESET_NAMES]);
+
+    for (const [biomeKey, estreeKey, exportedRules] of presetMap) {
+      expect(distMod.plugin.configs[estreeKey]?.rules).toEqual(exportedRules);
+      const jsRules = manifest.plugins.presets[biomeKey];
+      const gritRules = manifest.plugins.presets[`${biomeKey}-grit`];
+      expect(jsRules).toBeDefined();
+      expect(gritRules).toEqual(jsRules.map((r) => `${r}-grit`));
+
+      const estreeSet = normalizeEstree(exportedRules);
+      const biomeSet = normalizeBiome(jsRules);
+
+      if (biomeKey === 'recommended' || biomeKey === 'standalone') {
+        // Intentional v1 contract: Biome adds BIOME_INFO_RULE_NAMES (info severity);
+        // ESTree omits them because ESTree has no non-blocking info level.
+        const diff = biomeSet.filter((r) => !estreeSet.includes(r));
+        expect(diff).toEqual([...BIOME_INFO_RULE_NAMES]);
+        expect(estreeSet.filter((r) => !biomeSet.includes(r))).toEqual([]);
+      } else {
+        // strict, standalone-strict, client have exact rule-set equality across all engines.
+        expect(biomeSet).toEqual(estreeSet);
+      }
+    }
+
+    // 2. Verify Biome --error-on-warnings exits 0 on user-identity info in both recommended and standalone
+    const contractWs = join(tempDir, 'v1-contract-ws');
+    mkdirSync(join(contractWs, 'node_modules', '@ciderjs'), {
+      recursive: true,
+    });
+    symlinkSync(
+      ROOT,
+      join(contractWs, 'node_modules', '@ciderjs', 'gasalarm'),
+      'junction',
+    );
+    const infoOnlyFile = join(contractWs, 'info-only.ts');
+    writeFileSync(
+      infoOnlyFile,
+      `export function onOpen() {
+  return Session.getActiveUser().getEmail();
+}
+`,
+      'utf8',
+    );
+
+    for (const presetPath of [
+      '@ciderjs/gasalarm/presets/recommended',
+      '@ciderjs/gasalarm/presets/recommended-grit',
+      '@ciderjs/gasalarm/presets/standalone',
+      '@ciderjs/gasalarm/presets/standalone-grit',
+    ]) {
+      const cfgPath = join(
+        contractWs,
+        `biome.${presetPath.replaceAll('/', '_')}.json`,
+      );
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          linter: { enabled: true, rules: { preset: 'none' } },
+          plugins: [presetPath],
+        }),
+        'utf8',
+      );
+      const res = runCommand(
+        BIOME_BIN,
+        [
+          'lint',
+          '--config-path',
+          cfgPath,
+          '--error-on-warnings',
+          '--reporter=rdjson',
+          infoOnlyFile,
+        ],
+        contractWs,
+      );
+      expect(res.status, `Expected exit 0 for ${presetPath}`).toBe(0);
+      const parsed = JSON.parse(res.stdout.slice(res.stdout.indexOf('{'))) as {
+        diagnostics: Array<{ severity?: string; message?: string }>;
+      };
+      expect(parsed.diagnostics).toHaveLength(1);
+      expect(parsed.diagnostics[0]?.severity).toBe('INFO');
+      expect(parsed.diagnostics[0]?.message).toContain(
+        '[gasalarm/no-simple-trigger-user-identity]',
+      );
+    }
+
+    // 3. Required publish artifacts & manifest references all exist on disk
+    const requiredFiles = [
+      'LICENSE',
+      'README.md',
+      'biome-manifest.json',
+      'package.json',
+      'dist/index.mjs',
+      'dist/index.cjs',
+      'dist/index.d.mts',
+      'dist/index.d.cts',
+      'dist/index.d.ts',
+      'dist/spec.mjs',
+      'dist/spec.cjs',
+      'dist/spec.d.mts',
+      'dist/spec.d.cts',
+      'dist/biome/preset.json',
+      'dist/biome/preset-strict.json',
+      'dist/biome/preset-standalone.json',
+      'dist/biome/preset-standalone-strict.json',
+      'dist/biome/preset-client.json',
+    ];
+    for (const entry of [...manifest.plugins.rules, ...manifest.configs]) {
+      for (const relPath of Object.values(entry)) {
+        requiredFiles.push(relPath.replace(/^\.\//, ''));
+      }
+    }
+    for (const rel of new Set(requiredFiles)) {
+      expect(existsSync(resolve(ROOT, rel)), `Missing artifact: ${rel}`).toBe(
+        true,
+      );
+    }
   });
 });

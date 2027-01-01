@@ -34,6 +34,8 @@ All 5 presets are available across **Oxlint**, **ESLint**, **Biome JS (2.6+ defa
 | `standalone-strict` | Strict standalone GAS preset (`strict` + `no-container-bound-api`: `error`) | `standaloneStrictRules` / `configs.standaloneStrict` | `@ciderjs/gasalarm/presets/standalone-strict` | `@ciderjs/gasalarm/presets/standalone-strict-grit` |
 | `client` | Browser / HtmlService frontend (`no-illegal-gas-run-args`: `error`) | `clientRules` / `configs.client` | `@ciderjs/gasalarm/presets/client` | `@ciderjs/gasalarm/presets/client-grit` |
 
+> **Intentional preset difference (`recommended` / `standalone`):** In `recommended` and `standalone`, Biome includes `no-simple-trigger-user-identity` at severity `info` (informational only — exits `0` even under `biome check --error-on-warnings`), whereas ESTree (Oxlint / ESLint) intentionally omits it because ESTree only supports `warn` and `error` (which would fail `--deny-warnings` / `--max-warnings=0`). In `strict`, `standalone-strict` (`standaloneStrict`), and `client`, all 4 engines enable the exact same rule sets and severities.
+
 > **Scope boundary with `@ciderjs/gasnuki` (`google.script.run` RPC boundaries):** `gasalarm/no-illegal-gas-run-args` performs fast, type-free syntactic checks on client-side `google.script.run` call sites (catching `new Date()`, functions/methods, `BigInt`, `Map`, `Set`, `RegExp`, and TypedArrays directly in arguments, even when `@ciderjs/gasnuki` is not installed). Type-aware RPC boundary validation — such as variables typed as `Date` / `Map` / `Set` / `RegExp` / `TypedArray` / `bigint`, circular object graphs, or server-side return values containing `Date` that silently become `null` on the client — is handled by [`@ciderjs/gasnuki`](https://github.com/luthpg/gasnuki).
 
 > **Note (Biome 2.6+ JS default vs. GritQL fallback / Biome 2.0–2.5):** On Biome 2.6+, prefer `plugins` with `@ciderjs/gasalarm/presets/*` (**JavaScript plugins**, `dist/biome/js/*.js`) — they are faster and provide full lexical scope resolution, CST-accurate `type`-only import/export exclusion, `Protection` variable tracking, cross-sheet `getSheets()` scan recognition, same-file helper call-graph tracking, and strict `require-lock-release` statement-order checking matching Oxlint and ESLint. Every Biome diagnostic message is prefixed with `[gasalarm/<rule>]` so the rule ID is always visible even though Biome displays `plugin` as the category. If you use the GritQL fallback (`@ciderjs/gasalarm/presets/*-grit`, `*-grit`, `"extends": ["@ciderjs/gasalarm/configs/*"]`, `"@ciderjs/gasalarm/biome"`, or Biome 2.0–2.5 `.grit` files), GritQL has syntax-only limitations:
@@ -234,6 +236,32 @@ rules: {
 - `crypto.randomUUID()` → `Utilities.getUuid()`
 - `structuredClone(value)` → `JSON.parse(JSON.stringify(value))` *(single-argument calls only; plain JSON-compatible values only — `Date`, `Map`/`Set`, and circular references are not preserved)*
 - `performance.now()` → `Date.now()` *(epoch milliseconds rather than high-resolution monotonic elapsed time)*
+
+## Compatibility & Support Matrix
+
+| Runtime / Tool | Supported Versions | Tier & Notes |
+| :--- | :--- | :--- |
+| **Node.js** | `>=22.12.0` | Tested in CI on Node.js 22, 24, and 26 |
+| **Oxlint** | `>=1.44.0` (`1.99.x` tested) | **Tier-1**: Full scope resolution, helper call-graph tracking, rule options (`allow` / `additionalCalls`), manual suggestions, and `oxlint.config.ts` (`jsPlugins` introduced in `1.19.0`, `oxlint.config.ts` in `1.43.0`, `suggestions` in `1.44.0`; `oxlint.config.ts` requires Node.js `>=22.18.0` or `>=24` — use `oxlint.config.mjs` or `.oxlintrc.json` on Node.js `22.12–22.17`) |
+| **ESLint** | `>=9` Flat Config (`10.x` tested) | **Tier-1**: Full scope resolution, helper call-graph tracking, rule options, and manual suggestions (with `typescript-eslint` v8, use TypeScript 6) |
+| **Biome `>=2.6`** | `biome-manifest.json` JS plugins (default) & `*-grit` fallback | **Tier-1 (JS default)**: Full scope resolution, `Protection` tracking, cross-sheet `getSheets()` guidance, helper tracking, and strict `require-lock-release` checks. Uses Biome's Developer Preview JS plugin API; if a Biome upgrade introduces an incompatibility, switch to `@ciderjs/gasalarm/presets/*-grit` |
+| **Biome `2.0 – 2.5`** | Direct `.grit` paths (`dist/biome/rules/*.grit`) | **Tier-2 (GritQL)**: Syntax-only checks with documented GritQL limitations above |
+| **TypeScript** | `6.x` & `7.x` (`tsgo`) | Type definitions verified with both `moduleResolution: "bundler"` and `"node16"` |
+
+## Versioning & Public API Stability (v1 Contract)
+
+Starting with `v1.0.0`, `@ciderjs/gasalarm` follows SemVer with the following explicit public API boundaries:
+
+- **Covered by SemVer stability guarantees (breaking changes require a major release):**
+  - Package `exports` subpaths (`.`, `./oxlint`, `./eslint`, `./spec`, `./biome`, `./biome/*`) and root compatibility fields (`main`, `module`, `types`).
+  - `biome-manifest.json` (`version: 1`) preset IDs (`presets/{recommended,strict,standalone,standalone-strict,client}` and `*-grit`), individual rule IDs (`<rule>`, `<rule>-strict`, `*-grit`), and `configs/*` entries.
+  - `./biome` (`dist/biome/preset.json`) and `./biome/*` (`dist/biome/rules/<rule>.grit`, `dist/biome/rules/strict/<rule>.grit`) paths and Biome 2.0+ GritQL compatibility.
+  - All 13 rule IDs (`gasalarm/*`), 5 preset names and default severities (including the intentional Biome `info` vs. ESTree omission of `no-simple-trigger-user-identity` in `recommended` / `standalone`), ESTree rule option schemas (`allow`, `additionalCalls`), and ESTree suggestion `messageId`s.
+  - `./spec` exported constant names, helper function signatures (`getCrossSheetLoopSuggestion`), and existing spec object property shapes (`UnsupportedGlobalSpec`, `LoopSensitiveApiSpec`, etc.).
+- **Non-breaking changes (may ship in minor or patch releases):**
+  - Adding new rules, presets, or entries to spec tables (`UNSUPPORTED_GLOBALS`, `NODE_BUILTINS`, `LOOP_SENSITIVE_APIS`, etc. — new diagnostics that may affect existing codebases are released in minor versions with release notes).
+  - Refining diagnostic message wording (the `[gasalarm/<rule>] ` prefix in Biome outputs is preserved) and fixing false positives / false negatives.
+  - Internal unexported chunk filenames under `dist/` (such as `dist/spec-*.mjs` or `dist/rolldown-runtime-*.mjs`).
 
 ## License
 
