@@ -263,6 +263,10 @@ Starting with `v1.0.0`, `@ciderjs/gasalarm` follows SemVer with the following ex
   - Refining diagnostic message wording (the `[gasalarm/<rule>] ` prefix in Biome outputs is preserved) and fixing false positives / false negatives.
   - Internal unexported chunk filenames under `dist/` (such as `dist/spec-*.mjs` or `dist/rolldown-runtime-*.mjs`).
 
+## Changelog
+
+See [CHANGELOG.md](https://github.com/luthpg/gasalarm/blob/main/CHANGELOG.md) for release history.
+
 ## License
 
 [MIT](./LICENSE)

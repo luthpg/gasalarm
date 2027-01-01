@@ -1,6 +1,6 @@
 {
   "name": "@ciderjs/gasalarm",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "description": "Linter plugins for Google Apps Script V8 runtime constraints (Oxlint / ESLint / Biome)",
   "homepage": "https://ciderlabs.link/docs/gasalarm/",
   "type": "module",
