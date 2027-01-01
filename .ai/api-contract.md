@@ -13,7 +13,7 @@
 
 ルートマニフェスト: `biome-manifest.json`（Biome 2.6+ 向け。標準の Biome JS プラグインとして `@ciderjs/gasalarm/presets/{recommended,strict,standalone,standalone-strict,client}`・`@ciderjs/gasalarm/<rule>`・`@ciderjs/gasalarm/<rule>-strict` を公開し、GritQL フォールバックとして `@ciderjs/gasalarm/presets/{recommended,strict,standalone,standalone-strict,client}-grit`・`@ciderjs/gasalarm/<rule>-grit`・`@ciderjs/gasalarm/<rule>-strict-grit` および `@ciderjs/gasalarm/configs/{recommended,strict,standalone,standalone-strict,client}` を併設）。Biome サポート範囲は `>= 2.0`（2.6+ は JS プラグイン標準＋GritQL フォールバック、2.0〜2.5 は `dist/biome/rules/*.grit` 直接指定）。
 
-ルート互換フィールド: `main: dist/index.cjs`, `module: dist/index.mjs`, `types: dist/index.d.mts`（`tsdown.config.ts` が `dist/index.d.ts` も複製生成）。npm 公開物ホワイトリスト（`files`）: `dist`, `biome-manifest.json`, `README.md`, `LICENSE`。
+ルート互換フィールド: `main: dist/index.cjs`, `module: dist/index.mjs`, `types: dist/index.d.mts`（`tsdown.config.ts` が `dist/index.d.ts` も複製生成）。npm 公開物ホワイトリスト（`files`）: `dist`, `biome-manifest.json`, `README.md`, `LICENSE`（`CHANGELOG.md` はリポジトリ管理のみ・tarball 非同梱）。
 
 ## 2. `src/index.ts` エクスポート
 

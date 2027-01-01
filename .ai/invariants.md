@@ -18,7 +18,7 @@
 ## 3. Tarball クリーン性
 
 - `package.json` の `"files"` は `["dist", "biome-manifest.json", "README.md", "LICENSE"]` のホワイトリストを維持する。
-- `AGENTS.md`, `.ai/`, `.agents/`, `scripts/`, `tests/`, `playground/`, 各種設定ファイルが tarball に混入してはならない。
+- `AGENTS.md`, `.ai/`, `.agents/`, `CHANGELOG.md`, `scripts/`, `tests/`, `playground/`, 各種設定ファイルが tarball に混入してはならない。
 - `package.json` や `tsdown.config.ts` を変更した際は `pnpm run build`（`publint` 含む）と `pnpm run pack:check` を必ず実行する。
 
 ## 4. ESTree / Biome JS / Biome GritQL パリティ
