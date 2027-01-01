@@ -3357,7 +3357,10 @@ export function destructuredDefault(obj: { a?: unknown }) {
       'utf8',
     );
 
-    for (const preset of ['recommended', 'recommended-grit']) {
+    for (const [preset, ruleId] of [
+      ['recommended', '@ciderjs/gasalarm/no-api-in-loop'],
+      ['recommended-grit', '@ciderjs/gasalarm/no-api-in-loop-grit'],
+    ] as const) {
       const cfg = join(biomeWorkspace, `biome.${preset}.json`);
       writeFileSync(
         cfg,
@@ -3368,6 +3371,40 @@ export function destructuredDefault(obj: { a?: unknown }) {
         'utf8',
       );
       expect(getBiomeLines(cfg, suppressFile)).toEqual([5]);
+
+      // 1b. Per-rule suppression (// biome-ignore lint/plugin/@ciderjs/gasalarm/<rule>:)
+      // suppresses only the targeted rule while keeping other plugin rules active on the same line
+      const perRuleFile = join(biomeWorkspace, `suppress-${preset}.ts`);
+      writeFileSync(
+        perRuleFile,
+        `export function scanSheets(ss: { getSheets(): Array<{ getRange(r: number, c: number): { getValue(): unknown } }> }) {
+  for (const sheet of ss.getSheets()) {
+    // biome-ignore lint/plugin/${ruleId}: intentional cross-sheet A1 marker scan
+    fetch(String(sheet.getRange(1, 1).getValue()));
+  }
+}
+`,
+        'utf8',
+      );
+      const perRuleRes = runCommand(
+        BIOME_BIN,
+        ['lint', '--config-path', cfg, '--reporter=rdjson', perRuleFile],
+        biomeWorkspace,
+      );
+      expect(perRuleRes.status).not.toBe(0);
+      const perRuleParsed = JSON.parse(
+        perRuleRes.stdout.slice(perRuleRes.stdout.indexOf('{')),
+      ) as { diagnostics: Array<{ message: string }> };
+      expect(
+        perRuleParsed.diagnostics.some((d) =>
+          d.message.includes('[gasalarm/no-unsupported-globals]'),
+        ),
+      ).toBe(true);
+      expect(
+        perRuleParsed.diagnostics.some((d) =>
+          d.message.includes('[gasalarm/no-api-in-loop]'),
+        ),
+      ).toBe(false);
     }
 
     // 2. presets/strict + @ciderjs/gasalarm/no-container-bound-api produces exact 3 errors with no duplicates

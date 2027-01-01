@@ -134,11 +134,11 @@ For root-level standalone full-stack layouts (`server/`, `shared/`, `src/` — e
 
 To customize individual rule severities in Biome (for example, keeping `no-api-in-loop` as `warn` while using `strict` for other rules), list individual entries from `biome-manifest.json` (`@ciderjs/gasalarm/no-api-in-loop` vs `@ciderjs/gasalarm/no-api-in-loop-strict`, `@ciderjs/gasalarm/no-top-level-side-effects-strict`, `@ciderjs/gasalarm/require-lock-release-strict`, etc.).
 
-**Local suppression in Biome:** Use `// biome-ignore lint/plugin: <reason>` on the line directly above a diagnostic to suppress plugin diagnostics (works for both Biome JS and GritQL plugins without disabling built-in Biome lint rules; Biome 2.6 does not support per-rule plugin suppression names):
+**Local suppression in Biome:** Use `// biome-ignore lint/plugin/@ciderjs/gasalarm/<rule-name>: <reason>` on the line directly above a diagnostic to suppress a specific plugin rule without hiding other plugin rules (match the rule ID shown by `biome inspect plugins`, such as `@ciderjs/gasalarm/no-api-in-loop`, `@ciderjs/gasalarm/no-api-in-loop-strict`, or `@ciderjs/gasalarm/no-api-in-loop-grit`). You can also use `// biome-ignore lint/plugin: <reason>` to suppress all plugin diagnostics on the next line (built-in Biome lint rules remain enabled):
 
 ```ts
 for (const sheet of ss.getSheets()) {
-  // biome-ignore lint/plugin: intentional cross-sheet A1 marker scan
+  // biome-ignore lint/plugin/@ciderjs/gasalarm/no-api-in-loop: intentional cross-sheet A1 marker scan
   const marker = sheet.getRange(1, 1).getValue();
 }
 ```
